@@ -7,186 +7,117 @@
     <title>대시보드 - OrderHub</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
-
-        body {
-            background-color: #0a0a0a;
-            color: #e0e0e0;
-            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-            min-height: 100vh;
-        }
+        body { background: #0a0a0a; color: #e0e0e0; font-family: 'Segoe UI', system-ui, sans-serif; min-height: 100vh; }
 
         header {
-            background: #111111;
-            border-bottom: 1px solid #1f1f1f;
-            padding: 1rem 2rem;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            position: sticky;
-            top: 0;
-            z-index: 100;
+            background: #111; border-bottom: 1px solid #1f1f1f;
+            padding: 1rem 2rem; display: flex; align-items: center;
+            justify-content: space-between; position: sticky; top: 0; z-index: 100;
         }
-
-        .logo {
-            font-size: 1.375rem;
-            font-weight: 700;
-            color: #ffffff;
-        }
-
+        .logo { font-size: 1.375rem; font-weight: 700; color: #fff; }
         .logo span { color: #6366f1; }
-
-        .header-right {
-            display: flex;
-            align-items: center;
-            gap: 1rem;
+        .nav { display: flex; gap: 0.5rem; }
+        .nav a {
+            padding: 0.5rem 1rem; border-radius: 8px; text-decoration: none;
+            color: #9ca3af; font-size: 0.875rem; transition: all 0.2s;
         }
-
+        .nav a:hover, .nav a.active { background: #1a1a1a; color: #fff; }
+        .header-right { display: flex; align-items: center; gap: 1rem; }
         .user-badge {
-            display: flex;
-            align-items: center;
-            gap: 0.625rem;
-            padding: 0.5rem 0.875rem;
-            background: #1a1a1a;
-            border: 1px solid #2a2a2a;
-            border-radius: 8px;
+            display: flex; align-items: center; gap: 0.625rem;
+            padding: 0.5rem 0.875rem; background: #1a1a1a;
+            border: 1px solid #2a2a2a; border-radius: 8px;
         }
-
         .user-avatar {
-            width: 28px;
-            height: 28px;
-            background: #6366f1;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 0.75rem;
-            font-weight: 700;
-            color: white;
+            width: 28px; height: 28px; background: #6366f1; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 0.75rem; font-weight: 700; color: white;
         }
-
-        .user-name {
-            font-size: 0.875rem;
-            color: #d1d5db;
-        }
-
+        .user-name { font-size: 0.875rem; color: #d1d5db; }
         .btn-logout {
-            padding: 0.5rem 1rem;
-            background: transparent;
-            border: 1px solid #3f3f3f;
-            border-radius: 8px;
-            color: #9ca3af;
-            font-size: 0.875rem;
-            cursor: pointer;
-            text-decoration: none;
-            transition: all 0.2s;
+            padding: 0.5rem 1rem; background: transparent;
+            border: 1px solid #3f3f3f; border-radius: 8px;
+            color: #9ca3af; font-size: 0.875rem; cursor: pointer;
+            text-decoration: none; transition: all 0.2s;
         }
+        .btn-logout:hover { border-color: #6366f1; color: #6366f1; }
 
-        .btn-logout:hover {
-            border-color: #6366f1;
-            color: #6366f1;
-        }
+        main { max-width: 1200px; margin: 0 auto; padding: 2.5rem 2rem; }
 
-        main {
-            max-width: 1200px;
-            margin: 0 auto;
-            padding: 2.5rem 2rem;
-        }
-
-        .welcome {
-            margin-bottom: 2.5rem;
-        }
-
-        .welcome h2 {
-            font-size: 1.75rem;
-            font-weight: 700;
-            color: #ffffff;
-        }
-
+        .welcome { margin-bottom: 2.5rem; }
+        .welcome h2 { font-size: 1.75rem; font-weight: 700; color: #fff; }
         .welcome h2 span { color: #6366f1; }
+        .welcome p { color: #6b7280; margin-top: 0.5rem; }
 
-        .welcome p {
-            color: #6b7280;
-            margin-top: 0.5rem;
+        .badge-admin {
+            display: inline-block; padding: 0.2rem 0.6rem;
+            background: rgba(245,158,11,0.15); color: #fbbf24;
+            border: 1px solid rgba(245,158,11,0.3);
+            border-radius: 6px; font-size: 0.75rem; font-weight: 600;
+            margin-left: 0.5rem; vertical-align: middle;
         }
 
         .stats-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 1.25rem;
-            margin-bottom: 2.5rem;
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1.25rem; margin-bottom: 2.5rem;
         }
-
         .stat-card {
-            background: #111111;
-            border: 1px solid #1f1f1f;
-            border-radius: 12px;
-            padding: 1.5rem;
-            transition: border-color 0.2s;
+            background: #111; border: 1px solid #1f1f1f; border-radius: 12px;
+            padding: 1.5rem; transition: border-color 0.2s;
         }
-
         .stat-card:hover { border-color: #2a2a2a; }
-
-        .stat-label {
-            font-size: 0.8125rem;
-            color: #6b7280;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            margin-bottom: 0.75rem;
-        }
-
-        .stat-value {
-            font-size: 2rem;
-            font-weight: 700;
-            color: #ffffff;
-        }
-
+        .stat-label { font-size: 0.8125rem; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.75rem; }
+        .stat-value { font-size: 2rem; font-weight: 700; color: #fff; }
         .stat-value.accent { color: #6366f1; }
+        .stat-value.green { color: #4ade80; }
+        .stat-value.yellow { color: #fbbf24; }
+        .stat-value.red { color: #f87171; }
 
-        .info-card {
-            background: #111111;
-            border: 1px solid #1f1f1f;
-            border-radius: 12px;
-            padding: 2rem;
+        .action-row { display: flex; gap: 1rem; margin-bottom: 2rem; }
+        .btn-primary {
+            padding: 0.75rem 1.5rem; background: #6366f1; color: #fff;
+            border: none; border-radius: 8px; font-size: 0.9375rem;
+            font-weight: 600; cursor: pointer; text-decoration: none;
+            transition: background 0.2s;
         }
-
-        .info-card h3 {
-            font-size: 1rem;
-            color: #9ca3af;
-            margin-bottom: 1rem;
+        .btn-primary:hover { background: #5254cc; }
+        .btn-outline {
+            padding: 0.75rem 1.5rem; background: transparent;
+            border: 1px solid #3f3f3f; border-radius: 8px;
+            color: #9ca3af; font-size: 0.9375rem; font-weight: 600;
+            cursor: pointer; text-decoration: none; transition: all 0.2s;
         }
+        .btn-outline:hover { border-color: #6366f1; color: #6366f1; }
 
+        .info-card { background: #111; border: 1px solid #1f1f1f; border-radius: 12px; padding: 2rem; }
+        .info-card h3 { font-size: 1rem; color: #9ca3af; margin-bottom: 1rem; }
         .info-item {
-            display: flex;
-            justify-content: space-between;
-            padding: 0.75rem 0;
-            border-bottom: 1px solid #1a1a1a;
-            font-size: 0.9375rem;
+            display: flex; justify-content: space-between;
+            padding: 0.75rem 0; border-bottom: 1px solid #1a1a1a; font-size: 0.9375rem;
         }
-
         .info-item:last-child { border-bottom: none; }
-
         .info-item .key { color: #6b7280; }
         .info-item .value { color: #e0e0e0; font-weight: 500; }
-
-        .badge {
-            display: inline-block;
-            padding: 0.25rem 0.625rem;
-            background: rgba(99, 102, 241, 0.15);
-            color: #818cf8;
-            border: 1px solid rgba(99, 102, 241, 0.3);
-            border-radius: 6px;
-            font-size: 0.75rem;
-            font-weight: 600;
-            text-transform: uppercase;
+        .role-badge {
+            display: inline-block; padding: 0.25rem 0.625rem;
+            background: rgba(99,102,241,0.15); color: #818cf8;
+            border: 1px solid rgba(99,102,241,0.3);
+            border-radius: 6px; font-size: 0.75rem; font-weight: 600; text-transform: uppercase;
         }
     </style>
 </head>
 <body>
 <header>
-    <div class="logo">Order<span>Hub</span></div>
+    <div style="display:flex;align-items:center;gap:2rem;">
+        <div class="logo">Order<span>Hub</span></div>
+        <nav class="nav">
+            <a th:href="@{/dashboard}" class="active">대시보드</a>
+            <a th:href="@{/orders}">주문 목록</a>
+        </nav>
+    </div>
     <div class="header-right">
         <div class="user-badge">
-            <div class="user-avatar" th:text="${#strings.substring(username, 0, 1).toUpperCase()}">U</div>
+            <div class="user-avatar" th:text="${#strings.substring(username,0,1).toUpperCase()}">U</div>
             <span class="user-name" th:text="${username}">사용자</span>
         </div>
         <a th:href="@{/auth/logout}" class="btn-logout">로그아웃</a>
@@ -195,27 +126,40 @@
 
 <main>
     <div class="welcome">
-        <h2><span th:text="${username}">사용자</span>님, 환영합니다!</h2>
-        <p>OrderHub 대시보드에 접속하셨습니다</p>
+        <h2>
+            <span th:text="${username}">사용자</span>님, 환영합니다!
+            <span th:if="${isAdmin}" class="badge-admin">ADMIN</span>
+        </h2>
+        <p th:if="${isAdmin}">전체 주문 현황을 관리합니다</p>
+        <p th:unless="${isAdmin}">나의 주문 현황입니다</p>
     </div>
 
     <div class="stats-grid">
         <div class="stat-card">
             <div class="stat-label">총 주문</div>
-            <div class="stat-value accent">0</div>
+            <div class="stat-value accent" th:text="${stats['total']}">0</div>
         </div>
         <div class="stat-card">
-            <div class="stat-label">처리 중</div>
-            <div class="stat-value">0</div>
+            <div class="stat-label">대기중</div>
+            <div class="stat-value yellow" th:text="${stats['pending']}">0</div>
+        </div>
+        <div class="stat-card">
+            <div class="stat-label">처리중</div>
+            <div class="stat-value" th:text="${stats['processing']}">0</div>
         </div>
         <div class="stat-card">
             <div class="stat-label">완료</div>
-            <div class="stat-value">0</div>
+            <div class="stat-value green" th:text="${stats['completed']}">0</div>
         </div>
         <div class="stat-card">
             <div class="stat-label">취소</div>
-            <div class="stat-value">0</div>
+            <div class="stat-value red" th:text="${stats['cancelled']}">0</div>
         </div>
+    </div>
+
+    <div class="action-row">
+        <a th:href="@{/orders/new}" class="btn-primary">+ 주문 등록</a>
+        <a th:href="@{/orders}" class="btn-outline">전체 주문 보기</a>
     </div>
 
     <div class="info-card">
@@ -226,7 +170,10 @@
         </div>
         <div class="info-item">
             <span class="key">권한</span>
-            <span class="value"><span class="badge" sec:authorize="hasRole('ADMIN')">ADMIN</span><span class="badge" sec:authorize="hasRole('USER')">USER</span></span>
+            <span class="value">
+                <span class="role-badge" th:if="${isAdmin}">ADMIN</span>
+                <span class="role-badge" th:unless="${isAdmin}">USER</span>
+            </span>
         </div>
     </div>
 </main>

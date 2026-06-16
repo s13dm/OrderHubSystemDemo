@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: order_hub_system
+  datasource:
+    url: jdbc:mysql://localhost:3306/orderdb?useSSL=false&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+    username: root
+    password: 1234
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: create        # create → update로 변경 (데이터 보존)
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+        dialect: org.hibernate.dialect.MySQLDialect
+  security:
+    user:
+
+
+      name: admin             # 임시 계정 (나중에 DB 인증으로 교체)
+      password: admin123
+server:
+  port: 8082

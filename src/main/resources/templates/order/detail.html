@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ko" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>주문 상세 - OrderHub</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { background: #0a0a0a; color: #e0e0e0; font-family: 'Segoe UI', system-ui, sans-serif; min-height: 100vh; }
+
+        header {
+            background: #111; border-bottom: 1px solid #1f1f1f;
+            padding: 1rem 2rem; display: flex; align-items: center;
+            justify-content: space-between; position: sticky; top: 0; z-index: 100;
+        }
+        .logo { font-size: 1.375rem; font-weight: 700; color: #fff; }
+        .logo span { color: #6366f1; }
+        .nav { display: flex; gap: 0.5rem; }
+        .nav a { padding: 0.5rem 1rem; border-radius: 8px; text-decoration: none; color: #9ca3af; font-size: 0.875rem; transition: all 0.2s; }
+        .nav a:hover { background: #1a1a1a; color: #fff; }
+        .btn-logout { padding: 0.5rem 1rem; background: transparent; border: 1px solid #3f3f3f; border-radius: 8px; color: #9ca3af; font-size: 0.875rem; text-decoration: none; transition: all 0.2s; }
+        .btn-logout:hover { border-color: #6366f1; color: #6366f1; }
+
+        main { max-width: 720px; margin: 0 auto; padding: 2.5rem 2rem; }
+        .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; }
+        .page-header h2 { font-size: 1.5rem; font-weight: 700; color: #fff; }
+        .back-link { color: #6b7280; text-decoration: none; font-size: 0.875rem; transition: color 0.2s; }
+        .back-link:hover { color: #818cf8; }
+
+        .alert { padding: 0.875rem 1rem; border-radius: 8px; margin-bottom: 1.5rem; font-size: 0.875rem; }
+        .alert-success { background: rgba(34,197,94,0.1); border: 1px solid rgba(34,197,94,0.3); color: #4ade80; }
+        .alert-error { background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); color: #f87171; }
+
+        .card { background: #111; border: 1px solid #1f1f1f; border-radius: 12px; padding: 2rem; margin-bottom: 1.25rem; }
+        .card h3 { font-size: 0.9375rem; font-weight: 600; color: #9ca3af; margin-bottom: 1.25rem; text-transform: uppercase; letter-spacing: 0.05em; }
+
+        .info-item { display: flex; justify-content: space-between; padding: 0.75rem 0; border-bottom: 1px solid #1a1a1a; font-size: 0.9375rem; }
+        .info-item:last-child { border-bottom: none; }
+        .info-item .key { color: #6b7280; }
+        .info-item .value { color: #e0e0e0; font-weight: 500; }
+        .total-price { font-size: 1.25rem; color: #6366f1; font-weight: 700; }
+
+        .status-badge { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 6px; font-size: 0.8125rem; font-weight: 600; }
+        .status-PENDING    { background: rgba(245,158,11,0.15); color: #fbbf24; border: 1px solid rgba(245,158,11,0.3); }
+        .status-PROCESSING { background: rgba(99,102,241,0.15); color: #818cf8; border: 1px solid rgba(99,102,241,0.3); }
+        .status-COMPLETED  { background: rgba(34,197,94,0.15);  color: #4ade80; border: 1px solid rgba(34,197,94,0.3); }
+        .status-CANCELLED  { background: rgba(239,68,68,0.15);  color: #f87171; border: 1px solid rgba(239,68,68,0.3); }
+
+        .note-box { background: #161616; border-radius: 8px; padding: 1rem; color: #9ca3af; font-size: 0.9375rem; line-height: 1.6; }
+
+        .action-card { background: #111; border: 1px solid #1f1f1f; border-radius: 12px; padding: 1.5rem; }
+        .action-card h3 { font-size: 0.9375rem; font-weight: 600; color: #9ca3af; margin-bottom: 1rem; text-transform: uppercase; letter-spacing: 0.05em; }
+
+        .status-form { display: flex; gap: 0.75rem; align-items: center; }
+        select {
+            padding: 0.75rem 1rem; background: #1a1a1a; border: 1px solid #2a2a2a;
+            border-radius: 8px; color: #e0e0e0; font-size: 0.9375rem; outline: none; cursor: pointer;
+        }
+        select:focus { border-color: #6366f1; }
+        .btn-primary { padding: 0.75rem 1.25rem; background: #6366f1; color: #fff; border: none; border-radius: 8px; font-size: 0.875rem; font-weight: 600; cursor: pointer; transition: background 0.2s; }
+        .btn-primary:hover { background: #5254cc; }
+        .btn-danger { padding: 0.75rem 1.25rem; background: transparent; border: 1px solid rgba(239,68,68,0.4); color: #f87171; border-radius: 8px; font-size: 0.875rem; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+        .btn-danger:hover { background: rgba(239,68,68,0.1); }
+
+        .divider { border: none; border-top: 1px solid #1a1a1a; margin: 1rem 0; }
+    </style>
+</head>
+<body>
+<header>
+    <div style="display:flex;align-items:center;gap:2rem;">
+        <div class="logo">Order<span>Hub</span></div>
+        <nav class="nav">
+            <a th:href="@{/dashboard}">대시보드</a>
+            <a th:href="@{/orders}">주문 목록</a>
+        </nav>
+    </div>
+    <div style="display:flex;align-items:center;gap:1rem;">
+        <a th:href="@{/auth/logout}" class="btn-logout">로그아웃</a>
+    </div>
+</header>
+
+<main>
+    <div class="page-header">
+        <h2>주문 #<span th:text="${order.id}"></span></h2>
+        <a th:href="@{/orders}" class="back-link">← 목록으로</a>
+    </div>
+
+    <div th:if="${successMsg}" class="alert alert-success" th:text="${successMsg}"></div>
+    <div th:if="${errorMsg}"   class="alert alert-error"   th:text="${errorMsg}"></div>
+
+    <div class="card">
+        <h3>주문 정보</h3>
+        <div class="info-item">
+            <span class="key">상품명</span>
+            <span class="value" th:text="${order.productName}"></span>
+        </div>
+        <div class="info-item">
+            <span class="key">수량</span>
+            <span class="value" th:text="${order.quantity} + '개'"></span>
+        </div>
+        <div class="info-item">
+            <span class="key">단가</span>
+            <span class="value" th:text="${#numbers.formatDecimal(order.price,1,'COMMA',0,'POINT')} + '원'"></span>
+        </div>
+        <div class="info-item">
+            <span class="key">합계</span>
+            <span class="value total-price" th:text="${#numbers.formatDecimal(order.totalPrice,1,'COMMA',0,'POINT')} + '원'"></span>
+        </div>
+        <div class="info-item">
+            <span class="key">상태</span>
+            <span class="value">
+                <span class="status-badge"
+                      th:classappend="'status-' + ${order.status.name()}"
+                      th:text="${order.status.label}"></span>
+            </span>
+        </div>
+        <div class="info-item">
+            <span class="key">주문자</span>
+            <span class="value" th:text="${order.user.username}"></span>
+        </div>
+        <div class="info-item">
+            <span class="key">주문일시</span>
+            <span class="value" th:text="${#temporals.format(order.createdAt,'yyyy-MM-dd HH:mm:ss')}"></span>
+        </div>
+        <div class="info-item">
+            <span class="key">최종수정</span>
+            <span class="value" th:text="${#temporals.format(order.updatedAt,'yyyy-MM-dd HH:mm:ss')}"></span>
+        </div>
+    </div>
+
+    <div th:if="${order.orderNote != null and !#strings.isEmpty(order.orderNote)}" class="card">
+        <h3>비고</h3>
+        <div class="note-box" th:text="${order.orderNote}"></div>
+    </div>
+
+    <!-- 관리자: 상태 변경 -->
+    <div class="action-card" sec:authorize="hasRole('ADMIN')">
+        <h3>상태 변경 (관리자)</h3>
+        <form th:action="@{/orders/{id}/status(id=${order.id})}" method="post" class="status-form">
+            <select name="status">
+                <option th:each="s : ${statuses}"
+                        th:value="${s.name()}"
+                        th:text="${s.label}"
+                        th:selected="${s == order.status}"></option>
+            </select>
+            <button type="submit" class="btn-primary">상태 변경</button>
+        </form>
+
+        <hr class="divider">
+
+        <form th:action="@{/orders/{id}/cancel(id=${order.id})}" method="post"
+              th:if="${order.status.name() != 'CANCELLED' and order.status.name() != 'COMPLETED'}">
+            <button type="submit" class="btn-danger"
+                    onclick="return confirm('정말 취소하시겠습니까?')">주문 취소</button>
+        </form>
+    </div>
+
+    <!-- 일반 유저: 취소 버튼 -->
+    <div class="action-card" sec:authorize="hasRole('USER')"
+         th:if="${order.status.name() != 'CANCELLED' and order.status.name() != 'COMPLETED'}">
+        <h3>주문 관리</h3>
+        <form th:action="@{/orders/{id}/cancel(id=${order.id})}" method="post">
+            <button type="submit" class="btn-danger"
+                    onclick="return confirm('정말 취소하시겠습니까?')">주문 취소</button>
+        </form>
+    </div>
+</main>
+</body>
+</html>

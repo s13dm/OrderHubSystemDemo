@@ -11,47 +11,91 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+/**
+ * 사용자 관련 비즈니스 로직을 담당하는 서비스 클래스
+ *
+ * UserDetailsService 인터페이스 구현:
+ *   - Spring Security의 인증 과정에서 사용자 정보를 로드하는 표준 인터페이스
+ *   - loadUserByUsername() 메서드를 구현하면 Security가 로그인 시 자동으로 호출
+ *   - DaoAuthenticationProvider 에 이 서비스를 등록하면 DB 기반 인증이 동작
+ *
+ * @Service : 비즈니스 로직 계층의 Bean 선언 (@Component의 특수화)
+ */
 @Service
 @RequiredArgsConstructor
 public class UserService implements UserDetailsService {
 
     private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
+    private final PasswordEncoder passwordEncoder; // SecurityConfig 에서 등록한 BCryptPasswordEncoder
 
+    /**
+     * Spring Security가 로그인 시 자동으로 호출하는 메서드
+     *
+     * 동작 흐름:
+     *   1. 사용자가 로그인 폼에서 username + password 입력
+     *   2. DaoAuthenticationProvider 가 이 메서드 호출하여 DB에서 사용자 조회
+     *   3. 반환된 UserDetails의 password와 입력한 password를 BCrypt로 비교
+     *   4. 일치하면 인증 성공 → SecurityContextHolder에 인증 정보 저장
+     *
+     * @param username 로그인 폼에서 입력한 사용자명
+     * @return Spring Security가 사용하는 UserDetails 객체
+     * @throws UsernameNotFoundException 해당 사용자명이 DB에 없을 때
+     */
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
+        // DB에서 사용자 조회 (없으면 UsernameNotFoundException 발생)
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new UsernameNotFoundException("사용자를 찾을 수 없습니다: " + username));
 
+        // Spring Security의 User 객체로 변환하여 반환
+        // roles("USER") → 내부적으로 "ROLE_USER" 형태로 저장됨
         return org.springframework.security.core.userdetails.User.builder()
                 .username(user.getUsername())
-                .password(user.getPassword())
-                .roles(user.getRole().name())
+                .password(user.getPassword())   // 이미 BCrypt 해시된 값
+                .roles(user.getRole().name())   // "USER" → "ROLE_USER", "ADMIN" → "ROLE_ADMIN"
                 .build();
     }
 
+    /**
+     * 회원가입 처리
+     *
+     * @Transactional : 메서드 전체를 하나의 DB 트랜잭션으로 처리
+     *   - 중간에 예외 발생 시 모든 변경사항 롤백
+     *   - 정상 완료 시 커밋
+     *
+     * @param request 회원가입 폼에서 받은 데이터
+     * @throws IllegalArgumentException 중복 아이디/이메일 또는 비밀번호 불일치
+     */
     @Transactional
     public void register(RegisterRequest request) {
+        // 아이디 중복 검사
         if (userRepository.existsByUsername(request.getUsername())) {
             throw new IllegalArgumentException("이미 사용 중인 아이디입니다");
         }
+        // 이메일 중복 검사
         if (userRepository.existsByEmail(request.getEmail())) {
             throw new IllegalArgumentException("이미 사용 중인 이메일입니다");
         }
+        // 비밀번호 일치 여부 확인
         if (!request.getPassword().equals(request.getConfirmPassword())) {
             throw new IllegalArgumentException("비밀번호가 일치하지 않습니다");
         }
 
+        // User 엔티티 생성 (Builder 패턴)
         User user = User.builder()
                 .username(request.getUsername())
-                .password(passwordEncoder.encode(request.getPassword()))
+                .password(passwordEncoder.encode(request.getPassword())) // 비밀번호 해시화
                 .email(request.getEmail())
-                .role(User.Role.USER)
+                .role(User.Role.USER) // 회원가입은 항상 USER 권한으로 시작
                 .build();
 
+        // DB에 저장 (JPA가 INSERT 쿼리 실행)
         userRepository.save(user);
     }
 
+    /**
+     * 모든 사용자 목록 조회 (관리 기능에서 활용 가능)
+     */
     public List<User> findAll() {
         return userRepository.findAll();
     }

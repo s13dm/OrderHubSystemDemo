@@ -6,7 +6,6 @@ import org.springframework.context.annotation.*;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 
@@ -14,17 +13,15 @@ import org.springframework.security.web.SecurityFilterChain;
  * Spring Security 전반적인 보안 설정 클래스
  *
  * 주요 역할:
- *   1. 비밀번호 암호화 방식 지정 (BCrypt)
- *   2. 인증 공급자(AuthenticationProvider) 설정
- *   3. URL 별 접근 권한 설정
- *   4. 로그인/로그아웃 처리 URL 및 리다이렉트 설정
+ *   1. 인증 공급자(AuthenticationProvider) 설정 - DB 기반 사용자 인증
+ *   2. URL 별 접근 권한 설정
+ *   3. 로그인/로그아웃 처리 URL 및 리다이렉트 설정
  *
- * [순환 참조 주의]
+ * [순환 참조 방지]
  *   SecurityConfig → UserService 의존
  *   UserService → PasswordEncoder 의존
- *   PasswordEncoder 를 SecurityConfig 안에 두면 순환이 생기므로
- *   PasswordEncoderConfig 라는 별도 클래스에서 빈을 정의해야 한다.
- *   (현재는 편의상 SecurityConfig 안에 두되, Spring Boot 순환 참조 허용 설정 필요)
+ *   PasswordEncoder 빈을 SecurityConfig 안에 두면 순환 참조가 발생하므로
+ *   PasswordEncoderConfig 라는 별도 클래스에서 정의하고 여기서 주입받는다.
  */
 @Configuration          // Spring 설정 클래스 선언
 @EnableWebSecurity      // Spring Security 활성화
@@ -34,18 +31,8 @@ public class SecurityConfig {
     // UserDetailsService 를 구현한 서비스 - DB에서 사용자 정보를 조회하는 역할
     private final UserService userService;
 
-    /**
-     * 비밀번호 암호화에 사용할 PasswordEncoder 빈 등록
-     *
-     * BCryptPasswordEncoder: 단방향 해시 알고리즘 사용
-     *   - 같은 비밀번호도 호출할 때마다 다른 해시값 생성 (salt 자동 포함)
-     *   - matches() 메서드로 평문과 해시값 비교
-     *   - 강도(strength) 기본값은 10 (2^10 = 1024번 반복 해싱)
-     */
-    @Bean
-    public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
-    }
+    // BCryptPasswordEncoder 빈 (PasswordEncoderConfig 에서 별도 정의 - 순환 참조 방지)
+    private final PasswordEncoder passwordEncoder;
 
     /**
      * DB 기반 인증 공급자 설정
@@ -59,7 +46,7 @@ public class SecurityConfig {
     @Bean
     public DaoAuthenticationProvider authenticationProvider() {
         DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userService);
-        provider.setPasswordEncoder(passwordEncoder());
+        provider.setPasswordEncoder(passwordEncoder);
         return provider;
     }
 

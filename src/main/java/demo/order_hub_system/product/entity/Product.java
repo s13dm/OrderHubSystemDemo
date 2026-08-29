@@ -50,6 +50,26 @@ public class Product {
     @Column(nullable = false)
     private Integer stockQuantity;
 
+    /**
+     * 낙관적 락(Optimistic Lock)을 위한 버전 컬럼
+     *
+     * 동작 원리:
+     *   - 이 엔티티를 UPDATE할 때 Hibernate가 자동으로
+     *     `UPDATE products SET ..., version = version + 1 WHERE id = ? AND version = ?` 형태의 SQL을 생성
+     *   - WHERE 절의 version이 내가 조회했던 시점의 값과 다르면(=그 사이 다른 트랜잭션이 먼저 수정했다면)
+     *     UPDATE 대상 행이 0건이 되고, Hibernate/JPA가 이를 감지해 OptimisticLockException을 던짐
+     *   - 즉 "잠그지 않고(Lock 없이) 진행하되, 저장 시점에 충돌 여부만 확인"하는 방식 → 낙관적(Optimistic)
+     *
+     * 왜 재고(Product)에 필요한가:
+     *   - 두 사용자가 동시에 같은 상품의 마지막 재고를 주문하면, @Version 없이는 둘 다
+     *     "재고 충분함"으로 판단하고 각자 차감해 재고가 마이너스가 될 수 있음(Race Condition)
+     *   - @Version이 있으면 나중에 저장을 시도하는 쪽이 예외를 받으므로, 그 시점에 재시도하거나
+     *     "다시 시도해주세요" 안내로 데이터 정합성을 지킬 수 있음
+     *   - (참고: study_2.md "동시성 문제와 재고 관리" 섹션)
+     */
+    @Version
+    private Long version;
+
     @Column(updatable = false)
     private LocalDateTime createdAt;
 
@@ -72,9 +92,13 @@ public class Product {
      * 재고보다 많은 수량을 주문하려는 시도를 엔티티 스스로 차단
      * → 이 메서드를 통하지 않고는 재고를 음수로 만들 방법이 없음
      *
-     * @throws IllegalStateException 재고보다 많은 수량을 차감하려 할 때
+     * @throws IllegalArgumentException 차감 수량이 0 이하일 때
+     * @throws IllegalStateException    재고보다 많은 수량을 차감하려 할 때
      */
     public void decreaseStock(int quantity) {
+        if (quantity <= 0) {
+            throw new IllegalArgumentException("차감 수량은 0보다 커야 합니다");
+        }
         if (this.stockQuantity < quantity) {
             throw new IllegalStateException(
                     "재고가 부족합니다 (상품: " + this.name + ", 현재 재고: " + this.stockQuantity + "개)");
@@ -84,8 +108,13 @@ public class Product {
 
     /**
      * 재고 복구 (주문 취소 시 호출)
+     *
+     * @throws IllegalArgumentException 복구 수량이 0 이하일 때
      */
     public void increaseStock(int quantity) {
+        if (quantity <= 0) {
+            throw new IllegalArgumentException("복구 수량은 0보다 커야 합니다");
+        }
         this.stockQuantity += quantity;
     }
 }

@@ -1,5 +1,6 @@
 package demo.order_hub_system.order.entity;
 
+import demo.order_hub_system.product.entity.Product;
 import demo.order_hub_system.user.entity.User;
 import jakarta.persistence.*;
 import lombok.*;
@@ -46,6 +47,23 @@ public class Order {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
+    /**
+     * 주문한 상품(재고) 참조 (N:1)
+     *
+     * 이 필드를 통해 재고 차감(주문 생성)/복구(주문 취소) 대상을 식별함
+     * (OrderService.create()/cancel()에서 ProductService.decreaseStock()/increaseStock() 호출 시 사용)
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "product_id", nullable = false)
+    private Product product;
+
+    /**
+     * 주문 시점의 상품명 스냅샷(snapshot)
+     *
+     * product.getName()을 매번 JOIN해서 가져오지 않고 주문 시점 값을 그대로 복사해 저장하는 이유:
+     *   - 이후 상품명이 변경되거나 상품이 삭제되어도 과거 주문 내역은 "주문 당시의 이름"으로 남아야 함
+     *   - 목록/상세 화면(order.productName)에서 지연 로딩 없이 바로 조회 가능 (N+1 방지 효과도 있음)
+     */
     @Column(nullable = false, length = 200)
     private String productName;
 

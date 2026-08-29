@@ -4,6 +4,7 @@ import demo.order_hub_system.order.dto.OrderCreateRequest;
 import demo.order_hub_system.order.entity.Order;
 import demo.order_hub_system.order.entity.OrderStatus;
 import demo.order_hub_system.order.service.OrderService;
+import demo.order_hub_system.product.service.ProductService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
@@ -38,6 +39,7 @@ import java.util.List;
 public class OrderController {
 
     private final OrderService orderService;
+    private final ProductService productService; // 주문 등록 폼의 상품 선택 목록 제공용
 
     /**
      * 주문 목록 페이지 (GET /orders)
@@ -63,6 +65,7 @@ public class OrderController {
     @GetMapping("/new")
     public String createForm(Model model) {
         model.addAttribute("orderCreateRequest", new OrderCreateRequest());
+        model.addAttribute("products", productService.findAll()); // 상품 선택 select box용
         return "order/create"; // templates/order/create.html
     }
 
@@ -78,11 +81,21 @@ public class OrderController {
     public String create(@Valid @ModelAttribute OrderCreateRequest orderCreateRequest,
                          BindingResult bindingResult,
                          @AuthenticationPrincipal UserDetails userDetails,
-                         RedirectAttributes redirectAttributes) {
+                         RedirectAttributes redirectAttributes,
+                         Model model) {
+        // 검증 실패든 아래의 재고 부족 예외든, 폼을 다시 그리려면 select box용 상품 목록이 다시 필요함
         if (bindingResult.hasErrors()) {
+            model.addAttribute("products", productService.findAll());
             return "order/create"; // 검증 실패 → 폼 페이지 재렌더링
         }
-        orderService.create(orderCreateRequest, userDetails.getUsername());
+        try {
+            orderService.create(orderCreateRequest, userDetails.getUsername());
+        } catch (IllegalStateException e) {
+            // 재고 부족 등 - Product.decreaseStock()에서 발생
+            model.addAttribute("errorMsg", e.getMessage());
+            model.addAttribute("products", productService.findAll());
+            return "order/create";
+        }
 
         // Flash Attribute: 리다이렉트 후 한번만 사용되는 임시 메시지
         redirectAttributes.addFlashAttribute("successMsg", "주문이 등록되었습니다");

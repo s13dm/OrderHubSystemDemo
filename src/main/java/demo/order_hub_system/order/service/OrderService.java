@@ -6,6 +6,8 @@ import demo.order_hub_system.order.entity.OrderStatus;
 import demo.order_hub_system.order.entity.OrderStatusHistory;
 import demo.order_hub_system.order.repository.OrderRepository;
 import demo.order_hub_system.order.repository.OrderStatusHistoryRepository;
+import demo.order_hub_system.product.entity.Product;
+import demo.order_hub_system.product.service.ProductService;
 import demo.order_hub_system.user.entity.User;
 import demo.order_hub_system.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +33,7 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final UserRepository userRepository; // username → User 엔티티 변환에 필요
     private final OrderStatusHistoryRepository orderStatusHistoryRepository; // 상태 변경 이력 기록용
+    private final ProductService productService; // 재고 차감/복구 연동
 
     /**
      * 주문 목록 조회 (권한에 따라 범위 다름)
@@ -71,20 +74,32 @@ public class OrderService {
     /**
      * 새 주문 생성
      *
-     * @Transactional : DB 저장을 트랜잭션으로 묶음
-     *   - orderRepository.save() 실행 중 예외 발생 시 롤백
+     * @Transactional : DB 저장 + 재고 차감을 하나의 트랜잭션으로 묶음
+     *   - 재고 부족(IllegalStateException) 시 주문 저장까지 함께 롤백됨
+     *
+     * 처리 순서:
+     *   1. 상품 조회
+     *   2. 재고 차감 (ProductService, 부족하면 여기서 예외 발생 → 이후 코드 실행 안 됨)
+     *   3. 주문 엔티티 저장 (상품명은 주문 시점 스냅샷으로 복사)
+     *   4. 상태 변경 이력 기록
      *
      * @return 저장된 Order 엔티티 (id가 채워진 상태)
      */
     @Transactional
     public Order create(OrderCreateRequest req, String username) {
         User user = findUser(username);
+        Product product = productService.getProduct(req.getProductId());
+
+        // 재고 차감 먼저 시도 - 재고가 부족하면 IllegalStateException이 발생하고
+        // @Transactional에 의해 여기까지의 변경사항(재고 차감 포함)이 모두 롤백됨
+        productService.decreaseStock(product.getId(), req.getQuantity());
 
         // Builder 패턴으로 Order 엔티티 생성
         // status는 @PrePersist에서 PENDING으로 자동 설정되지만 명시적으로도 지정
         Order order = Order.builder()
                 .user(user)
-                .productName(req.getProductName())
+                .product(product)
+                .productName(product.getName()) // 주문 시점 상품명 스냅샷
                 .quantity(req.getQuantity())
                 .price(req.getPrice())
                 .orderNote(req.getOrderNote())
@@ -126,6 +141,11 @@ public class OrderService {
         // 실제로 상태가 바뀐 경우에만 이력 기록 (동일 상태를 다시 선택한 경우는 기록하지 않음)
         if (previousStatus != status) {
             recordStatusHistory(order, previousStatus, status, user);
+
+            // 관리자가 상태를 CANCELLED로 변경한 경우에도 취소와 동일하게 재고를 복구
+            if (status == OrderStatus.CANCELLED) {
+                productService.increaseStock(order.getProduct().getId(), order.getQuantity());
+            }
         }
     }
 
@@ -157,6 +177,9 @@ public class OrderService {
         OrderStatus previousStatus = order.getStatus();
         order.setStatus(OrderStatus.CANCELLED); // 변경 감지로 UPDATE 자동 실행
         recordStatusHistory(order, previousStatus, OrderStatus.CANCELLED, user);
+
+        // 취소된 주문의 수량만큼 재고 복구
+        productService.increaseStock(order.getProduct().getId(), order.getQuantity());
     }
 
     /**

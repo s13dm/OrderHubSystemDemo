@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html lang="ko" xmlns:th="http://www.thymeleaf.org">
+<html lang="ko" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -73,6 +74,7 @@
         <nav class="nav">
             <a th:href="@{/dashboard}">대시보드</a>
             <a th:href="@{/orders}" class="active">주문 목록</a>
+            <a th:href="@{/products}" sec:authorize="hasRole('ADMIN')">상품 관리</a>
         </nav>
     </div>
     <div class="header-right">

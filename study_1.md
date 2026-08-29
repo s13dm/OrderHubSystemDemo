@@ -1,0 +1,600 @@
+# 📘 Study 1 — OrderHubSystemDemo 핵심 문법 정리
+
+> 이 프로젝트(`OrderHubSystemDemo`, Spring Boot 기반 주문 관리 시스템)의 소스코드에서
+> 등장하는 **중요 프로그래밍 문법**을 복습용으로 정리한 노트입니다.
+> 각 항목은 `개념 → 실제 코드 위치 → 왜 쓰는가` 순서로 구성했습니다.
+
+---
+
+## 📑 목차
+
+1. [Java 언어 기본 문법](#1-java-언어-기본-문법)
+2. [Lombok 어노테이션](#2-lombok-어노테이션)
+3. [Spring Bean / 의존성 주입(DI)](#3-spring-bean--의존성-주입di)
+4. [Spring MVC 웹 계층 문법](#4-spring-mvc-웹-계층-문법)
+5. [JPA 엔티티 매핑](#5-jpa-엔티티-매핑)
+6. [Spring Data JPA 쿼리 메서드](#6-spring-data-jpa-쿼리-메서드)
+7. [Bean Validation (입력값 검증)](#7-bean-validation-입력값-검증)
+8. [트랜잭션 처리](#8-트랜잭션-처리)
+9. [Spring Security 설정 문법](#9-spring-security-설정-문법)
+10. [PRG 패턴 & Flash Attribute](#10-prg-패턴--flash-attribute)
+11. [Thymeleaf 템플릿 문법](#11-thymeleaf-템플릿-문법)
+12. [예외 처리 패턴](#12-예외-처리-패턴)
+13. [✅ 복습용 체크리스트](#13-복습용-체크리스트)
+
+---
+
+## 1. Java 언어 기본 문법
+
+### 1-1. Enum (열거형) + 생성자/필드
+
+`OrderStatus`, `User.Role` 처럼 **정해진 값만 허용**하고 싶을 때 사용. 각 상수마다 생성자로 부가 데이터(라벨)를 가질 수 있음.
+
+```java
+// order/entity/OrderStatus.java
+public enum OrderStatus {
+    PENDING("대기중"),
+    PROCESSING("처리중"),
+    COMPLETED("완료"),
+    CANCELLED("취소");
+
+    private final String label;
+
+    OrderStatus(String label) {   // enum 전용 생성자 (항상 private)
+        this.label = label;
+    }
+
+    public String getLabel() { return label; }
+}
+```
+
+- 💡 **왜 쓰는가**: 문자열 `"PENDING"`을 직접 다루면 오타 위험 + 타입 안전성 없음. enum은 컴파일 시점에 값이 고정되어 안전하고, `values()`로 전체 목록을 순회할 수 있음(`OrderStatus.values()` → 상태 선택 select box에 활용).
+- 클래스 내부에 enum을 선언(`User.Role`)하면 **내부(nested) enum**이 되어 `User.Role.ADMIN` 형태로 접근.
+
+### 1-2. Optional<T>
+
+```java
+// UserRepository.java
+Optional<User> findByUsername(String username);
+
+// 사용하는 쪽 (OrderService.java)
+private User findUser(String username) {
+    return userRepository.findByUsername(username)
+            .orElseThrow(() -> new IllegalArgumentException("사용자를 찾을 수 없습니다"));
+}
+```
+
+- 결과가 없을 수도 있는 조회는 `null` 대신 `Optional`로 감싸서 반환 → `NullPointerException` 예방.
+- `.orElseThrow(() -> ...)` : 값이 없으면 람다로 만든 예외를 던짐 (지연 생성이라 성능상 유리).
+
+### 1-3. 람다식(Lambda) & Stream API
+
+```java
+// DashboardController.java
+boolean isAdmin = userDetails.getAuthorities().stream()
+        .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+```
+
+- `.stream()` : 컬렉션을 스트림으로 변환
+- `.anyMatch(조건)` : 하나라도 조건을 만족하면 `true` (단축 평가)
+- `a -> a.getAuthority().equals(...)` : 람다식 — `(파라미터) -> 실행식` 형태로 함수형 인터페이스를 간결하게 구현
+
+### 1-4. 가변인자(varargs)
+
+```java
+// DataInitializer.java
+public void run(String... args) { ... }
+```
+
+- `String... args` = `String[] args`와 같지만 호출 시 인자 개수를 자유롭게 넘길 수 있음.
+
+### 1-5. Builder 패턴 (메서드 체이닝)
+
+```java
+// OrderService.java
+Order order = Order.builder()
+        .user(user)
+        .productName(req.getProductName())
+        .quantity(req.getQuantity())
+        .price(req.getPrice())
+        .status(OrderStatus.PENDING)
+        .build();
+```
+
+- 생성자에 파라미터를 여러 개 나열하는 대신, `.필드명(값)`을 체이닝하여 **어떤 값이 어떤 필드인지 가독성 있게** 객체를 생성.
+- Lombok의 `@Builder`가 이 코드를 자동 생성해줌 (아래 2장 참고).
+
+### 1-6. Map.of() (불변 컬렉션, Java 9+)
+
+```java
+// OrderService.java
+return Map.of(
+    "total",      orderRepository.count(),
+    "pending",    orderRepository.countByStatus(OrderStatus.PENDING),
+    "processing", orderRepository.countByStatus(OrderStatus.PROCESSING)
+);
+```
+
+- 리터럴처럼 즉석에서 **읽기 전용 Map**을 생성 (최대 10개 key-value 쌍까지 지원). 이후 `put()` 호출 시 예외 발생.
+
+### 1-7. try-catch 예외 처리 + 커스텀 메시지 전달
+
+```java
+// OrderController.java
+try {
+    orderService.updateStatus(id, status, userDetails.getUsername());
+    redirectAttributes.addFlashAttribute("successMsg", "상태가 변경되었습니다");
+} catch (AccessDeniedException e) {
+    redirectAttributes.addFlashAttribute("errorMsg", e.getMessage());
+}
+```
+
+---
+
+## 2. Lombok 어노테이션
+
+보일러플레이트(반복 코드)를 어노테이션 한 줄로 자동 생성해주는 라이브러리.
+
+| 어노테이션 | 생성해주는 것 | 사용 예 |
+|---|---|---|
+| `@Getter` / `@Setter` | 모든 필드의 getter/setter | `Order`, `User` |
+| `@NoArgsConstructor` | 파라미터 없는 기본 생성자 (**JPA 필수**) | `Order`, `User` |
+| `@AllArgsConstructor` | 모든 필드를 받는 생성자 | `Order`, `User` |
+| `@Builder` | 빌더 패턴 코드 (`X.builder()...build()`) | `Order`, `User` |
+| `@Data` | `@Getter`+`@Setter`+`@ToString`+`@EqualsAndHashCode`+`@RequiredArgsConstructor` | DTO (`OrderCreateRequest`, `RegisterRequest`) |
+| `@RequiredArgsConstructor` | `final` 필드만 받는 생성자 (**생성자 주입 DI**) | 모든 `@Service`/`@Controller` |
+| `@Slf4j` | `log` 변수(SLF4J 로거) 자동 생성 | `DataInitializer` |
+
+```java
+// config/DataInitializer.java
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class DataInitializer implements CommandLineRunner {
+    private final UserRepository userRepository;   // final 필드 → 생성자 자동 생성 → DI
+    ...
+    log.info("초기 데이터 생성 완료 - admin(admin123), user1(user123)");
+}
+```
+
+> 💡 **DTO는 `@Data`, 엔티티는 `@Getter @Setter` 조합을 따로 쓰는 이유**: `@Data`의 `@EqualsAndHashCode`/`@ToString`이 JPA 연관관계 필드(`@ManyToOne` 등)를 건드리면 **무한 루프/N+1 조회** 위험이 있어서 엔티티에는 필요한 것만 선별적으로 붙임.
+
+---
+
+## 3. Spring Bean / 의존성 주입(DI)
+
+| 어노테이션 | 의미 |
+|---|---|
+| `@Component` | 범용 Spring Bean 등록 |
+| `@Service` | 비즈니스 로직 계층 Bean (`@Component`의 특수화) |
+| `@Repository` | (JpaRepository는 자동 적용) DB 접근 계층 |
+| `@Controller` | View(HTML)를 반환하는 MVC 컨트롤러 |
+| `@Configuration` | 설정 클래스 (Bean 정의 모음) |
+| `@Bean` | 메서드가 반환하는 객체를 Spring 컨테이너에 등록 |
+
+```java
+// config/PasswordEncoderConfig.java
+@Configuration
+public class PasswordEncoderConfig {
+    @Bean
+    public PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+}
+```
+
+### 생성자 주입(Constructor Injection) 패턴
+
+```java
+@Service
+@RequiredArgsConstructor        // final 필드 생성자를 Lombok이 자동 생성
+public class OrderService {
+    private final OrderRepository orderRepository;
+    private final UserRepository userRepository;
+    // → Spring이 이 생성자를 보고 두 Bean을 자동 주입
+}
+```
+
+- 💡 **왜 필드 주입(`@Autowired` 필드)이 아닌 생성자 주입을 쓰는가**: 불변(`final`) 보장, 테스트 시 mock 주입 용이, 순환 참조를 컴파일 시점에 감지 가능.
+- `SecurityConfig`의 주석에서 보듯, **순환 참조 방지**를 위해 `PasswordEncoder` Bean을 별도 클래스(`PasswordEncoderConfig`)로 분리한 것도 이 DI 원리 때문.
+
+---
+
+## 4. Spring MVC 웹 계층 문법
+
+```java
+// order/controller/OrderController.java
+@Controller
+@RequestMapping("/orders")     // 클래스 전체 URL 접두사
+@RequiredArgsConstructor
+public class OrderController {
+
+    @GetMapping                // GET /orders
+    public String list(@AuthenticationPrincipal UserDetails userDetails, Model model) { ... }
+
+    @GetMapping("/{id}")       // GET /orders/5  → id=5
+    public String detail(@PathVariable Long id, ...) { ... }
+
+    @PostMapping("/{id}/status")
+    public String updateStatus(@PathVariable Long id,
+                                @RequestParam OrderStatus status,   // 폼 파라미터 → enum 자동 변환
+                                ...) { ... }
+
+    @PostMapping
+    public String create(@Valid @ModelAttribute OrderCreateRequest orderCreateRequest,
+                          BindingResult bindingResult,              // @Valid 바로 다음에 위치해야 함
+                          ...) { ... }
+}
+```
+
+| 요소 | 설명 |
+|---|---|
+| `@RequestMapping("/orders")` | 클래스 레벨 URL 접두사 |
+| `@GetMapping` / `@PostMapping` | HTTP GET/POST 매핑 (`@RequestMapping(method=...)`의 축약형) |
+| `@PathVariable` | URL 경로 `{id}` 값을 파라미터로 추출 |
+| `@RequestParam` | 쿼리스트링/폼 파라미터 바인딩 (`required=false`로 선택적 처리 가능) |
+| `@ModelAttribute` | 폼 데이터를 객체(DTO)에 자동 바인딩 |
+| `@Valid` | Bean Validation 실행 트리거 |
+| `BindingResult` | `@Valid` 검증 결과 보관 (반드시 `@Valid` 파라미터 **바로 뒤**에 선언) |
+| `@AuthenticationPrincipal` | 현재 로그인 사용자(`UserDetails`)를 세션에서 주입 (DB 재조회 없음) |
+| `Model` | 컨트롤러 → View(Thymeleaf)로 데이터 전달 (`model.addAttribute(key, value)`) |
+| `RedirectAttributes` | 리다이렉트 시 1회성 데이터 전달 (Flash Attribute, 10장 참고) |
+
+- 반환 문자열(`"order/list"`)은 `templates/order/list.html`을 가리키는 **View 이름** (Thymeleaf ViewResolver가 매핑).
+- `"redirect:/orders"`처럼 `redirect:` 접두사를 붙이면 브라우저에 302 리다이렉트 응답.
+
+---
+
+## 5. JPA 엔티티 매핑
+
+```java
+// order/entity/Order.java
+@Entity
+@Table(name = "orders")               // 'order'는 SQL 예약어라 복수형 사용
+public class Order {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)  // DB AUTO_INCREMENT
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY)     // N:1 관계, 지연 로딩
+    @JoinColumn(name = "user_id", nullable = false)  // FK 컬럼명
+    private User user;
+
+    @Column(nullable = false, length = 200)
+    private String productName;
+
+    @Column(nullable = false, precision = 12, scale = 2)  // 총 12자리, 소수 2자리
+    private BigDecimal price;
+
+    @Enumerated(EnumType.STRING)           // enum을 문자열로 저장 ("PENDING" 등)
+    @Column(nullable = false, length = 20)
+    private OrderStatus status;
+
+    @Column(updatable = false)             // 최초 INSERT만, 이후 UPDATE 제외
+    private LocalDateTime createdAt;
+
+    @PrePersist                            // INSERT 직전 자동 실행
+    protected void onCreate() {
+        createdAt = LocalDateTime.now();
+        updatedAt = LocalDateTime.now();
+        if (status == null) status = OrderStatus.PENDING;
+    }
+
+    @PreUpdate                             // UPDATE 직전 자동 실행
+    protected void onUpdate() {
+        updatedAt = LocalDateTime.now();
+    }
+}
+```
+
+| 어노테이션 | 역할 |
+|---|---|
+| `@Entity` / `@Table(name=...)` | 클래스 ↔ DB 테이블 매핑 |
+| `@Id` / `@GeneratedValue` | 기본키 지정 (`IDENTITY` = DB auto-increment) |
+| `@Column(nullable, unique, length, precision, scale)` | 컬럼 제약조건 |
+| `@ManyToOne(fetch = LAZY)` + `@JoinColumn` | N:1 연관관계, FK 컬럼, 지연 로딩(실제 접근 시점에 SELECT) |
+| `@Enumerated(EnumType.STRING)` | enum을 숫자(ORDINAL) 대신 문자열로 저장 → 순서 변경에 안전 |
+| `@PrePersist` / `@PreUpdate` | JPA 라이프사이클 콜백 (저장/수정 직전 자동 실행) |
+
+### BigDecimal을 쓰는 이유
+
+```java
+public BigDecimal getTotalPrice() {
+    return price.multiply(BigDecimal.valueOf(quantity));
+}
+```
+
+- `double`/`float`은 부동소수점 오차가 있어 **금액 계산에 절대 사용 금지**. `BigDecimal`은 정밀한 십진수 연산을 보장.
+- `getTotalPrice()`처럼 DB 컬럼이 아닌 **계산해서만 제공하는 값**(Transient 값)도 엔티티 메서드로 정의 가능.
+
+---
+
+## 6. Spring Data JPA 쿼리 메서드
+
+인터페이스 메서드 **이름 규칙**만으로 JPA가 SQL을 자동 생성.
+
+```java
+// order/repository/OrderRepository.java
+public interface OrderRepository extends JpaRepository<Order, Long> {
+
+    List<Order> findByUserOrderByCreatedAtDesc(User user);
+    // → SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC
+
+    List<Order> findAllByOrderByCreatedAtDesc();
+    // → SELECT * FROM orders ORDER BY created_at DESC
+
+    long countByUser(User user);
+    // → SELECT COUNT(*) FROM orders WHERE user_id = ?
+
+    long countByUserAndStatus(User user, OrderStatus status);
+    // → SELECT COUNT(*) FROM orders WHERE user_id = ? AND status = ?
+}
+```
+
+| 접두사/키워드 | SQL 변환 |
+|---|---|
+| `findBy{필드}` | `WHERE 필드 = ?` |
+| `findBy{필드1}And{필드2}` | `WHERE 필드1 = ? AND 필드2 = ?` |
+| `findBy{필드}OrderBy{필드2}Desc` | `WHERE ... ORDER BY 필드2 DESC` |
+| `countBy{필드}` | `SELECT COUNT(*) WHERE 필드 = ?` |
+| `existsBy{필드}` | `SELECT EXISTS(...)` |
+
+- `JpaRepository<Order, Long>` 상속만으로 `save()`, `findById()`, `findAll()`, `delete()`, `count()` 등 **기본 CRUD가 구현 없이 제공됨**.
+
+---
+
+## 7. Bean Validation (입력값 검증)
+
+```java
+// order/dto/OrderCreateRequest.java
+@Data
+public class OrderCreateRequest {
+
+    @NotBlank(message = "상품명을 입력해주세요")     // null, "", "  " 모두 거부
+    @Size(max = 200, message = "상품명은 200자 이하여야 합니다")
+    private String productName;
+
+    @NotNull(message = "수량을 입력해주세요")        // 문자열이 아닌 타입은 @NotNull
+    @Min(value = 1, message = "수량은 1 이상이어야 합니다")
+    private Integer quantity;
+
+    @NotNull
+    @DecimalMin(value = "0.01", message = "가격은 0보다 커야 합니다")  // BigDecimal 최솟값
+    private BigDecimal price;
+}
+```
+
+```java
+// user/dto/RegisterRequest.java
+@Email(message = "올바른 이메일 형식이 아닙니다")
+private String email;
+```
+
+| 어노테이션 | 검증 대상 | null | 빈 문자열 `""` | 공백 `" "` |
+|---|---|---|---|---|
+| `@NotNull` | 모든 타입 | 거부 | 통과 | 통과 |
+| `@NotEmpty` | 문자열/컬렉션 | 거부 | 거부 | 통과 |
+| `@NotBlank` | 문자열 전용 | 거부 | 거부 | 거부 |
+
+- `@Valid` + `BindingResult`로 컨트롤러에서 **자동 검증 + 에러 수집** (4장 참고).
+- Bean Validation으로 표현하기 어려운 규칙(예: 비밀번호=비밀번호확인 일치)은 **서비스 계층에서 직접 검증**:
+  ```java
+  // UserService.java
+  if (!request.getPassword().equals(request.getConfirmPassword())) {
+      throw new IllegalArgumentException("비밀번호가 일치하지 않습니다");
+  }
+  ```
+
+---
+
+## 8. 트랜잭션 처리
+
+```java
+// OrderService.java
+@Transactional
+public void updateStatus(Long id, OrderStatus status, String username) {
+    ...
+    Order order = orderRepository.findById(id).orElseThrow(...);
+    order.setStatus(status);   // ← save() 호출 안 해도 UPDATE 실행됨!
+}
+```
+
+- `@Transactional`이 붙은 메서드는 하나의 DB 트랜잭션으로 묶여, **중간에 예외 발생 시 전체 롤백**.
+- **변경 감지(Dirty Checking)**: 트랜잭션 범위 안에서 영속 상태 엔티티의 필드를 setter로 바꾸면, 메서드 종료(커밋) 시 JPA가 변경분을 자동 감지해 `UPDATE` 쿼리를 실행 — `save()`를 명시적으로 호출할 필요가 없음.
+- 조회 전용 메서드(`getOrdersForUser` 등)에는 `@Transactional`을 붙이지 않음(읽기에는 필수 아님, 필요시 `readOnly=true` 옵션 고려).
+
+---
+
+## 9. Spring Security 설정 문법
+
+```java
+// config/SecurityConfig.java
+@Configuration
+@EnableWebSecurity
+@RequiredArgsConstructor
+public class SecurityConfig {
+
+    @Bean
+    public DaoAuthenticationProvider authenticationProvider() {
+        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userService);
+        provider.setPasswordEncoder(passwordEncoder);
+        return provider;
+    }
+
+    @Bean
+    public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+        http
+            .authenticationProvider(authenticationProvider())
+            .authorizeHttpRequests(auth -> auth
+                .requestMatchers("/auth/**", "/css/**", "/js/**", "/images/**").permitAll()
+                .anyRequest().authenticated()
+            )
+            .formLogin(form -> form
+                .loginPage("/auth/login")
+                .loginProcessingUrl("/auth/login")
+                .defaultSuccessUrl("/dashboard", true)
+                .failureUrl("/auth/login?error=true")
+                .permitAll()
+            )
+            .logout(logout -> logout
+                .logoutUrl("/auth/logout")
+                .logoutSuccessUrl("/auth/login?logout=true")
+                .permitAll()
+            );
+        return http.build();
+    }
+}
+```
+
+- **람다 기반 DSL 체이닝**: `http.authorizeHttpRequests(auth -> auth. ... )` 형태 — 람다의 파라미터(`auth`, `form`, `logout`)는 각 설정 전용 빌더 객체.
+- `UserDetailsService` 구현체(`UserService`)를 통해 DB 기반 인증을 연결 (`user/service/UserService.java`):
+  ```java
+  @Override
+  public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
+      User user = userRepository.findByUsername(username)
+              .orElseThrow(() -> new UsernameNotFoundException("사용자를 찾을 수 없습니다: " + username));
+      return org.springframework.security.core.userdetails.User.builder()
+              .username(user.getUsername())
+              .password(user.getPassword())
+              .roles(user.getRole().name())   // "USER" → 내부적으로 "ROLE_USER"
+              .build();
+  }
+  ```
+- **순환 참조 회피**: `SecurityConfig`가 `PasswordEncoder`를 직접 `@Bean`으로 만들지 않고 `PasswordEncoderConfig`라는 별도 클래스에서 주입받는 이유 — `SecurityConfig → UserService → PasswordEncoder`로 이어지는 의존 사이클을 끊기 위함.
+
+---
+
+## 10. PRG 패턴 & Flash Attribute
+
+**PRG(Post-Redirect-Get)**: POST 처리 후 반드시 `redirect:`로 응답 → 사용자가 새로고침해도 폼이 중복 제출되지 않음.
+
+```java
+@PostMapping
+public String create(@Valid @ModelAttribute OrderCreateRequest orderCreateRequest,
+                     BindingResult bindingResult,
+                     RedirectAttributes redirectAttributes) {
+    if (bindingResult.hasErrors()) {
+        return "order/create";       // 검증 실패 → 폼 재렌더링 (redirect 아님, 입력값 유지 목적)
+    }
+    orderService.create(orderCreateRequest, ...);
+    redirectAttributes.addFlashAttribute("successMsg", "주문이 등록되었습니다");
+    return "redirect:/orders";       // 성공 → 리다이렉트 (PRG)
+}
+```
+
+- `redirectAttributes.addFlashAttribute(key, value)` : 리다이렉트 **직후 요청 1번에만** 유효한 임시 데이터(세션에 잠깐 저장 후 자동 삭제) → 새로고침하면 메시지가 사라짐.
+- 검증 실패 시에는 리다이렉트하지 않고 **같은 화면을 바로 반환**해야 `th:field`로 입력값이 유지됨.
+
+---
+
+## 11. Thymeleaf 템플릿 문법
+
+`src/main/resources/templates/**/*.html` 에서 반복되는 핵심 문법.
+
+```html
+<html xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+
+<!-- URL 생성 (컨텍스트 경로 자동 처리) -->
+<a th:href="@{/orders/new}">+ 주문 등록</a>
+<a th:href="@{/orders/{id}(id=${order.id})}">상세</a>   <!-- 경로 변수 치환 -->
+
+<!-- 텍스트 출력 -->
+<span th:text="${order.productName}"></span>
+
+<!-- 조건부 렌더링 -->
+<div th:if="${successMsg}" class="alert-success" th:text="${successMsg}"></div>
+<table th:unless="${#lists.isEmpty(orders)}"> ... </table>
+
+<!-- 반복문 -->
+<tr th:each="order : ${orders}">
+    <td th:text="${order.productName}"></td>
+</tr>
+
+<!-- 클래스 동적 추가 -->
+<span th:classappend="'status-' + ${order.status.name()}" th:text="${order.status.label}"></span>
+
+<!-- 유틸리티 객체 -->
+${#lists.isEmpty(orders)}                                       <!-- 리스트 유틸 -->
+${#numbers.formatDecimal(order.price, 1, 'COMMA', 0, 'POINT')}  <!-- 숫자 포맷: 1,000 -->
+${#temporals.format(order.createdAt, 'yyyy-MM-dd HH:mm')}       <!-- 날짜 포맷 -->
+${#strings.isEmpty(order.orderNote)}                             <!-- 문자열 유틸 -->
+
+<!-- Spring Security 연동 (역할별 화면 분기) -->
+<div class="action-card" sec:authorize="hasRole('ADMIN')"> ... </div>
+
+<!-- select box 옵션 반복 + 현재값 선택 표시 -->
+<select name="status">
+    <option th:each="s : ${statuses}"
+            th:value="${s.name()}"
+            th:text="${s.label}"
+            th:selected="${s == order.status}"></option>
+</select>
+
+<!-- 폼 action에 경로변수 바인딩 -->
+<form th:action="@{/orders/{id}/status(id=${order.id})}" method="post"> ... </form>
+```
+
+| 속성 | 역할 |
+|---|---|
+| `th:href` / `th:action` | 링크/폼 URL (`@{...}` 문법으로 경로변수 치환) |
+| `th:text` | 태그 내부 텍스트 삽입 |
+| `th:if` / `th:unless` | 조건부 렌더링 (참/거짓) |
+| `th:each` | 반복 렌더링 (`item : ${list}`) |
+| `th:classappend` | 기존 class에 값 추가 |
+| `th:value` / `th:selected` | `<option>` 값/선택 상태 |
+| `sec:authorize` | 로그인 사용자의 권한(Role)에 따라 화면 요소 표시/숨김 |
+
+---
+
+## 12. 예외 처리 패턴
+
+```java
+// OrderService.java
+public Order getOrder(Long id, String username) {
+    User user = findUser(username);
+    Order order = orderRepository.findById(id)
+            .orElseThrow(() -> new IllegalArgumentException("주문을 찾을 수 없습니다"));
+
+    if (user.getRole() != User.Role.ADMIN && !order.getUser().getId().equals(user.getId())) {
+        throw new AccessDeniedException("접근 권한이 없습니다");
+    }
+    if (order.getStatus() == OrderStatus.COMPLETED) {
+        throw new IllegalStateException("완료된 주문은 취소할 수 없습니다");
+    }
+    return order;
+}
+```
+
+| 예외 타입 | 언제 사용 | 처리 위치 |
+|---|---|---|
+| `IllegalArgumentException` | 잘못된 인자(존재하지 않는 id 등) | 서비스 → 필요 시 컨트롤러에서 catch |
+| `IllegalStateException` | 객체 상태상 불가능한 요청(완료 주문 취소 등) | 서비스 → 컨트롤러 catch |
+| `AccessDeniedException` (Spring Security) | 권한 없는 접근 | Security가 자동 403 처리 or 컨트롤러에서 catch해 UX 개선 |
+| `UsernameNotFoundException` | 로그인 시 사용자 없음 | Spring Security 인증 흐름 내부 처리 |
+
+- 컨트롤러에서 `try { ... } catch (AccessDeniedException e) { redirectAttributes.addFlashAttribute("errorMsg", e.getMessage()); }` 패턴으로 **403 에러 페이지 대신 사용자 친화적 메시지**를 보여주는 것이 이 프로젝트의 일관된 전략.
+
+---
+
+## 13. ✅ 복습용 체크리스트
+
+스스로 설명할 수 있는지 체크해보세요.
+
+- [ ] `enum`에 생성자와 필드를 넣어 라벨을 관리하는 이유는?
+- [ ] `Optional.orElseThrow(() -> ...)`가 `null` 체크보다 나은 점은?
+- [ ] `@Builder`가 왜 생성자보다 가독성이 좋은가?
+- [ ] `@RequiredArgsConstructor` + `final` 필드 조합이 의존성 주입에서 하는 역할은?
+- [ ] `@ManyToOne(fetch = FetchType.LAZY)`와 `EAGER`의 차이, N+1 문제란?
+- [ ] `@Enumerated(EnumType.STRING)`을 `ORDINAL` 대신 쓰는 이유는?
+- [ ] Spring Data JPA에서 `findByUserOrderByCreatedAtDesc`라는 메서드명만으로 SQL이 생성되는 원리는?
+- [ ] `@NotNull` / `@NotEmpty` / `@NotBlank`의 차이를 표로 그릴 수 있는가?
+- [ ] `@Transactional`과 JPA 변경 감지(Dirty Checking)의 관계는?
+- [ ] PRG 패턴을 쓰지 않으면 어떤 문제가 생기는가? Flash Attribute는 왜 필요한가?
+- [ ] `sec:authorize="hasRole('ADMIN')"`이 화면에서 하는 역할은?
+- [ ] `BigDecimal`을 금액 계산에 쓰는 이유(`double`을 쓰면 안 되는 이유)는?
+
+---
+
+*(참고 소스: `src/main/java/demo/order_hub_system/**`, `src/main/resources/templates/**`, `build.gradle`)*

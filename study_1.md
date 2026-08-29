@@ -22,7 +22,8 @@
 12. [예외 처리 패턴](#12-예외-처리-패턴)
 13. [감사 로그(Audit Log) 패턴 — 주문 상태 변경 이력](#13-감사-로그audit-log-패턴--주문-상태-변경-이력)
 14. [재고(Product) 도메인 연동 — 재고 관리 기능](#14-재고product-도메인-연동--재고-관리-기능)
-15. [✅ 복습용 체크리스트](#15-복습용-체크리스트)
+15. [낙관적 락(@Version) 적용 + TDD 테스트 코드](#15-낙관적-락version-적용--tdd-테스트-코드)
+16. [✅ 복습용 체크리스트](#16-복습용-체크리스트)
 
 ---
 
@@ -856,7 +857,95 @@ public String create(@Valid @ModelAttribute OrderCreateRequest orderCreateReques
 
 ---
 
-## 15. ✅ 복습용 체크리스트
+## 15. 낙관적 락(@Version) 적용 + TDD 테스트 코드
+
+`study_2.md`의 "동시성 문제와 재고 관리"에서 개념만 언급했던 낙관적 락을 실제로 `Product`에 적용하고, **TDD(테스트를 먼저 작성 → 구현 → 통과)** 방식으로 검증한 기록. 개념 설명은 `study_2.md` 9장을 참고하고, 여기서는 **실제 코드가 어떻게 생겼는지**에 집중.
+
+### 15-1. `@Version` 필드 — 엔티티에 한 줄만 추가하면 되는 이유
+
+```java
+// product/entity/Product.java
+@Entity
+@Table(name = "products")
+public class Product {
+    ...
+    @Version
+    private Long version;
+    ...
+}
+```
+
+- JPA 표준 어노테이션 `@Version`을 필드에 붙이기만 하면, Hibernate가 이 엔티티를 UPDATE할 때마다 자동으로 `WHERE version = ?` 조건을 붙이고, 성공하면 `version`을 1 증가시킴. **개발자가 직접 버전 비교 코드를 짤 필요가 없음.**
+- `@Builder`/`@AllArgsConstructor`를 함께 쓰고 있어도, 새 엔티티를 만들 때 `version`은 그냥 비워두면(null) 최초 INSERT 시 Hibernate가 0으로 채워줌.
+
+### 15-2. 순수 단위 테스트 — Spring 없이 도메인 로직만 검증 (Red → Green)
+
+```java
+// test/.../product/entity/ProductTest.java
+@Nested
+@DisplayName("재고 차감 (decreaseStock)")
+class DecreaseStock {
+
+    @Test
+    @DisplayName("0 이하의 수량을 차감하려 하면 IllegalArgumentException이 발생한다")
+    void decreaseStock_nonPositiveQuantity() {
+        assertThatThrownBy(() -> product.decreaseStock(0))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+}
+```
+
+- **RED**: 이 테스트를 먼저 작성했을 때는 `Product.decreaseStock()`에 수량 검증이 없어서 `0`을 넣어도 예외 없이 그냥 실행됨 → 테스트 실패.
+- **GREEN**: `decreaseStock()` 맨 앞에 `if (quantity <= 0) throw new IllegalArgumentException(...)`를 추가 → 테스트 통과.
+- `@Nested` : JUnit 5에서 관련 있는 테스트끼리 내부 클래스로 묶어 `DisplayName`이 계층적으로 보이게 함(`재고 차감 > 0 이하의 수량을...`). `@DisplayName`은 테스트 리포트에 표시되는 사람이 읽기 좋은 설명.
+- `assertThatThrownBy(...).isInstanceOf(...)` : AssertJ 문법 — 람다로 감싼 코드가 특정 예외를 던지는지 검증. `spring-boot-starter-test`에 기본 포함되어 별도 의존성 추가 없이 사용 가능.
+- **DB/Spring 컨텍스트가 전혀 필요 없는 테스트**라 실행이 빠름 — "이 규칙이 엔티티 자체의 책임"이라는 걸 테스트 형태로도 보여주는 예시(14장의 Rich Domain Model 논의와 연결됨).
+
+### 15-3. 낙관적 락 충돌을 실제로 재현하는 통합 테스트
+
+```java
+// test/.../product/entity/ProductOptimisticLockTest.java
+@DataJpaTest
+class ProductOptimisticLockTest {
+
+    @Autowired private TestEntityManager em;
+    @Autowired private ProductRepository productRepository;
+
+    @Test
+    void concurrentUpdate_throwsOptimisticLockException() {
+        // given: 재고 10개 저장 후 영속성 컨텍스트 비우기
+        Product saved = productRepository.saveAndFlush(
+                Product.builder().name("동시성 테스트 상품").price(new BigDecimal("1000")).stockQuantity(10).build());
+        Long id = saved.getId();
+        em.clear();
+
+        // "동시에" 같은 상품을 읽은 두 요청을 흉내 (둘 다 version=0)
+        Product staleA = productRepository.findById(id).orElseThrow();
+        Product staleB = productRepository.findById(id).orElseThrow();
+        em.clear(); // 둘 다 영속성 컨텍스트에서 분리(detach)
+
+        // A가 먼저 차감 후 저장 → DB의 version이 0 → 1
+        staleA.decreaseStock(3);
+        productRepository.saveAndFlush(staleA);
+        em.clear();
+
+        // B는 옛 버전(0)을 든 채로 저장 시도 → 충돌 감지!
+        staleB.decreaseStock(2);
+        assertThatThrownBy(() -> productRepository.saveAndFlush(staleB))
+                .isInstanceOf(ObjectOptimisticLockingFailureException.class);
+    }
+}
+```
+
+- **`@DataJpaTest`**: 컨트롤러/서비스 없이 JPA 관련 빈(Repository, EntityManager)만 로드하는 "슬라이스 테스트". `@SpringBootTest`보다 가볍고 빠름.
+- **테스트용 H2 DB**: `build.gradle`에 `testRuntimeOnly 'com.h2database:h2'`를 추가하면, `@DataJpaTest`가 `application.yaml`의 MySQL 설정 대신 **자동으로 내장 인메모리 DB로 교체**해서 테스트를 실행함 — 실제 MySQL 서버 없이도 DB 연동 테스트 가능.
+- **"동시성"을 스레드 없이 재현하는 트릭**: 진짜로 스레드 두 개를 띄우지 않고도, `em.clear()`로 영속성 컨텍스트를 비우고 다시 조회하는 방식으로 "서로 다른 시점에 각자 읽은 두 트랜잭션"을 **결정적(deterministic)으로** 재현. 매번 같은 순서로 실행되니 테스트가 흔들리지(flaky) 않음.
+- **RED → GREEN**: `@Version` 필드를 추가하기 전에는 `staleB`의 `saveAndFlush()`가 예외 없이 그냥 성공해버려서(나중 저장이 먼저 저장을 덮어씀) `assertThatThrownBy`가 실패했음 → `@Version` 추가 후 정확히 통과.
+- `ObjectOptimisticLockingFailureException` : Spring이 JPA 표준 예외(`jakarta.persistence.OptimisticLockException`)를 감싸서 던지는 Spring 전용 예외. Spring Data JPA의 `save()`(내부적으로 `EntityManager.merge()` 호출)에서 버전 불일치가 감지되면 이 예외가 발생.
+
+---
+
+## 16. ✅ 복습용 체크리스트
 
 스스로 설명할 수 있는지 체크해보세요.
 
@@ -879,6 +968,10 @@ public String create(@Valid @ModelAttribute OrderCreateRequest orderCreateReques
 - [ ] `Product.decreaseStock()`처럼 검증 로직을 setter 대신 엔티티의 별도 메서드로 두는 이유는?
 - [ ] `OrderService`가 `ProductService`를 주입받아 호출할 때, 두 서비스의 `@Transactional`이 어떻게 하나로 묶이는가? (전파 옵션 `REQUIRED`)
 - [ ] 폼 검증 실패로 같은 화면을 다시 그릴 때 `select` 옵션 목록을 다시 채워야 하는 이유는?
+- [ ] `@Version` 필드 하나만 추가하면 Hibernate가 UPDATE 문에 무엇을 자동으로 붙여주는가?
+- [ ] `@DataJpaTest`가 MySQL 대신 H2로 자동 교체되는 조건은? (build.gradle에 무엇이 있어야 하는가)
+- [ ] 스레드를 직접 띄우지 않고도 "동시성 충돌"을 테스트에서 재현할 수 있는 방법은?
+- [ ] TDD의 Red → Green → Refactor 사이클을 이번 낙관적 락 구현 과정에 대입해 설명할 수 있는가?
 
 ---
 

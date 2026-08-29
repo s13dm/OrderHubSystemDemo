@@ -105,6 +105,7 @@ public class OrderController {
         Order order = orderService.getOrder(id, userDetails.getUsername());
         model.addAttribute("order", order);
         model.addAttribute("statuses", OrderStatus.values()); // 상태 변경 select box용
+        model.addAttribute("statusHistory", orderService.getStatusHistory(id, userDetails.getUsername())); // 상태 변경 이력 타임라인
         return "order/detail"; // templates/order/detail.html
     }
 

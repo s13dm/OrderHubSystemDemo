@@ -20,7 +20,8 @@
 10. [PRG 패턴 & Flash Attribute](#10-prg-패턴--flash-attribute)
 11. [Thymeleaf 템플릿 문법](#11-thymeleaf-템플릿-문법)
 12. [예외 처리 패턴](#12-예외-처리-패턴)
-13. [✅ 복습용 체크리스트](#13-복습용-체크리스트)
+13. [감사 로그(Audit Log) 패턴 — 주문 상태 변경 이력](#13-감사-로그audit-log-패턴--주문-상태-변경-이력)
+14. [✅ 복습용 체크리스트](#14-복습용-체크리스트)
 
 ---
 
@@ -578,7 +579,140 @@ public Order getOrder(Long id, String username) {
 
 ---
 
-## 13. ✅ 복습용 체크리스트
+## 13. 감사 로그(Audit Log) 패턴 — 주문 상태 변경 이력
+
+주문 상태가 바뀔 때마다 **"언제·누가·어떤 상태에서 어떤 상태로"** 바꿨는지 별도 테이블에 쌓는 기능. 새 개념보다는 **앞서 배운 문법들을 조합해서 감사 로그(Audit Log)를 설계하는 패턴**이 핵심.
+
+### 13-1. "최신 상태 1개"가 아니라 "이력 전체"를 별도 엔티티로 관리
+
+```java
+// order/entity/OrderStatusHistory.java
+@Entity
+@Table(name = "order_status_history")
+public class OrderStatusHistory {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "order_id", nullable = false)
+    private Order order;                 // 어느 주문의 이력인가
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)                 // nullable = false 를 일부러 안 붙임!
+    private OrderStatus fromStatus;      // 변경 전 상태 (최초 생성 시 null)
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private OrderStatus toStatus;        // 변경 후 상태 (항상 존재)
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "changed_by", nullable = false)
+    private User changedBy;              // 누가 변경했는가
+
+    @Column(nullable = false, updatable = false)
+    private LocalDateTime changedAt;     // 언제 변경했는가
+
+    @PrePersist
+    protected void onCreate() { changedAt = LocalDateTime.now(); }
+}
+```
+
+- 💡 **왜 `Order.status` 필드 하나로 안 끝내고 별도 테이블을 만드는가**: `Order.status`는 "현재 상태"만 알 수 있고 과거 이력은 덮어써져서 사라짐. 감사(audit)/이력 추적이 필요하면 **상태를 남기는 게 아니라 상태 "변경 사건" 자체를 하나의 로우(row)로 쌓는다** — 이 사고방식이 핵심.
+- `fromStatus`만 `nullable = false`를 빼서 **"최초 생성"이라는 특수 케이스**(이전 상태가 없음)를 표현. 하나의 엔티티로 "생성"과 "상태변경"을 모두 표현할 수 있음.
+- `Order`, `User` 두 개의 `@ManyToOne`을 동시에 가짐 — **한 엔티티가 여러 연관관계의 "교차점(intersection)"** 역할을 하는 흔한 패턴 (다대다 관계의 연결 테이블과 비슷한 결).
+
+### 13-2. 여러 메서드에서 공통 저장 로직을 private 헬퍼로 추출
+
+```java
+// OrderService.java
+@Transactional
+public Order create(OrderCreateRequest req, String username) {
+    ...
+    Order saved = orderRepository.save(order);
+    recordStatusHistory(saved, null, OrderStatus.PENDING, user);  // 생성 = 이력의 첫 기록
+    return saved;
+}
+
+@Transactional
+public void updateStatus(Long id, OrderStatus status, String username) {
+    ...
+    OrderStatus previousStatus = order.getStatus();
+    order.setStatus(status);
+    if (previousStatus != status) {                               // 실제 변경된 경우만!
+        recordStatusHistory(order, previousStatus, status, user);
+    }
+}
+
+@Transactional
+public void cancel(Long id, String username) {
+    ...
+    OrderStatus previousStatus = order.getStatus();
+    order.setStatus(OrderStatus.CANCELLED);
+    recordStatusHistory(order, previousStatus, OrderStatus.CANCELLED, user);
+}
+
+// 3곳(create/updateStatus/cancel)에서 재사용하는 저장 헬퍼
+private void recordStatusHistory(Order order, OrderStatus fromStatus, OrderStatus toStatus, User changedBy) {
+    OrderStatusHistory history = OrderStatusHistory.builder()
+            .order(order).fromStatus(fromStatus).toStatus(toStatus).changedBy(changedBy)
+            .build();
+    orderStatusHistoryRepository.save(history);
+}
+```
+
+- 💡 **중복 저장 방지**: `updateStatus()`에서 `previousStatus != status`로 먼저 체크 — **관리자가 이미 PENDING인 주문을 다시 PENDING으로 "변경"해도** 의미 없는 이력이 쌓이지 않게 방어.
+- 💡 **DRY(반복 금지) 원칙**: `create`/`updateStatus`/`cancel` 세 곳 모두 "이력 한 줄 저장"이 필요하지만, 로직 자체는 하나의 `private` 메서드로 뽑아서 중복 제거.
+
+### 13-3. 기존 권한 검사 메서드를 재사용해서 새 조회 기능 만들기
+
+```java
+// 이미 있던 getOrder()를 그대로 활용
+public List<OrderStatusHistory> getStatusHistory(Long id, String username) {
+    Order order = getOrder(id, username);  // "본인 것 or ADMIN"인지 여기서 이미 검증됨
+    return orderStatusHistoryRepository.findByOrderOrderByChangedAtDesc(order);
+}
+```
+
+- 💡 새 기능(이력 조회)을 만들 때 권한 검사 코드를 또 짜지 않고, **이미 검증된 조회 메서드(`getOrder`)를 내부적으로 호출**해서 재사용 — 같은 검증 로직이 여러 군데 흩어지는 것을 방지.
+
+### 13-4. Thymeleaf `th:block` — 화면에 안 남는 "그룹 태그"
+
+```html
+<!-- ❌ <template> 태그는 브라우저가 기본적으로 내용을 렌더링하지 않음 (버그) -->
+<template th:if="${h.fromStatus != null}"> ... </template>
+
+<!-- ✅ th:block: 조건에 따라 여러 요소를 묶되, 최종 HTML에는 태그 자체가 남지 않음 -->
+<th:block th:if="${h.fromStatus != null}">
+    <span class="status-badge" th:classappend="'status-' + ${h.fromStatus.name()}" th:text="${h.fromStatus.label}"></span>
+    <span>→</span>
+</th:block>
+<span class="status-badge" th:classappend="'status-' + ${h.toStatus.name()}" th:text="${h.toStatus.label}"></span>
+```
+
+- `<div th:if="...">`처럼 조건부 렌더링을 하고 싶은데 **감쌀 실제 태그(div, span 등)가 필요 없을 때** `th:block`을 사용. 렌더링 결과 HTML에는 `th:block` 자체가 남지 않고 내부 태그들만 출력됨.
+- ⚠️ **실수 포인트**: HTML5의 `<template>` 태그는 "즉시 렌더링되지 않는 콘텐츠 틀"이라 브라우저가 기본적으로 화면에 그리지 않음(JS로 복제해야 보임). Thymeleaf의 그룹핑 용도로 쓰면 조건이 참이어도 **아무것도 안 보이는 버그**가 됨 — `th:block`과 헷갈리지 말 것.
+
+### 13-5. 전체 데이터 흐름 요약
+
+```
+[주문 등록/상태변경/취소]
+    OrderController → OrderService (권한 검사 + 상태 변경)
+        → order.setStatus(...)                 // 변경 감지로 UPDATE
+        → recordStatusHistory(...)              // 이력 INSERT (별도 테이블)
+
+[주문 상세 조회]
+    OrderController.detail()
+        → orderService.getOrder(id, username)         // 1) 권한 검사 + 주문 조회
+        → orderService.getStatusHistory(id, username)  // 2) 같은 권한검사 재사용 + 이력 최신순 조회
+        → model.addAttribute("statusHistory", ...)
+        → detail.html 에서 th:each 로 타임라인 렌더링
+```
+
+---
+
+## 14. ✅ 복습용 체크리스트
 
 스스로 설명할 수 있는지 체크해보세요.
 
@@ -594,6 +728,10 @@ public Order getOrder(Long id, String username) {
 - [ ] PRG 패턴을 쓰지 않으면 어떤 문제가 생기는가? Flash Attribute는 왜 필요한가?
 - [ ] `sec:authorize="hasRole('ADMIN')"`이 화면에서 하는 역할은?
 - [ ] `BigDecimal`을 금액 계산에 쓰는 이유(`double`을 쓰면 안 되는 이유)는?
+- [ ] "현재 상태 필드 1개"와 "이력 테이블"의 차이는? 감사 로그를 별도 테이블로 설계하는 이유는?
+- [ ] `OrderStatusHistory.fromStatus`만 `nullable = false`를 빼고 설계한 이유는?
+- [ ] 여러 메서드(`create`/`updateStatus`/`cancel`)에서 공통 저장 로직을 `private` 헬퍼로 뽑는 이유(DRY)는?
+- [ ] Thymeleaf `th:block`과 HTML `<template>` 태그의 차이는? 왜 `<template>`을 쓰면 화면에 안 보이는 버그가 생기는가?
 
 ---
 

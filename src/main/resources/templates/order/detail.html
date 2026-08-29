@@ -64,6 +64,15 @@
         .btn-danger:hover { background: rgba(239,68,68,0.1); }
 
         .divider { border: none; border-top: 1px solid #1a1a1a; margin: 1rem 0; }
+
+        .history-item {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 0.75rem 0; border-bottom: 1px solid #1a1a1a; font-size: 0.875rem;
+        }
+        .history-item:last-child { border-bottom: none; }
+        .history-flow { display: flex; align-items: center; gap: 0.5rem; color: #6b7280; }
+        .history-meta { color: #6b7280; text-align: right; font-size: 0.8125rem; }
+        .history-meta .who { color: #9ca3af; font-weight: 500; }
     </style>
 </head>
 <body>
@@ -132,6 +141,25 @@
     <div th:if="${order.orderNote != null and !#strings.isEmpty(order.orderNote)}" class="card">
         <h3>비고</h3>
         <div class="note-box" th:text="${order.orderNote}"></div>
+    </div>
+
+    <!-- 상태 변경 이력 타임라인: 언제/누가/어떤 상태 → 어떤 상태로 변경했는지 최신순 표시 -->
+    <div class="card" th:if="${not #lists.isEmpty(statusHistory)}">
+        <h3>상태 변경 이력</h3>
+        <div class="history-item" th:each="h : ${statusHistory}">
+            <div class="history-flow">
+                <span th:if="${h.fromStatus == null}">주문 생성</span>
+                <th:block th:if="${h.fromStatus != null}">
+                    <span class="status-badge" th:classappend="'status-' + ${h.fromStatus.name()}" th:text="${h.fromStatus.label}"></span>
+                    <span>→</span>
+                </th:block>
+                <span class="status-badge" th:classappend="'status-' + ${h.toStatus.name()}" th:text="${h.toStatus.label}"></span>
+            </div>
+            <div class="history-meta">
+                <div class="who" th:text="${h.changedBy.username}"></div>
+                <div th:text="${#temporals.format(h.changedAt, 'yyyy-MM-dd HH:mm:ss')}"></div>
+            </div>
+        </div>
     </div>
 
     <!-- 관리자: 상태 변경 -->

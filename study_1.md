@@ -21,7 +21,8 @@
 11. [Thymeleaf 템플릿 문법](#11-thymeleaf-템플릿-문법)
 12. [예외 처리 패턴](#12-예외-처리-패턴)
 13. [감사 로그(Audit Log) 패턴 — 주문 상태 변경 이력](#13-감사-로그audit-log-패턴--주문-상태-변경-이력)
-14. [✅ 복습용 체크리스트](#14-복습용-체크리스트)
+14. [재고(Product) 도메인 연동 — 재고 관리 기능](#14-재고product-도메인-연동--재고-관리-기능)
+15. [✅ 복습용 체크리스트](#15-복습용-체크리스트)
 
 ---
 
@@ -712,7 +713,150 @@ public List<OrderStatusHistory> getStatusHistory(Long id, String username) {
 
 ---
 
-## 14. ✅ 복습용 체크리스트
+## 14. 재고(Product) 도메인 연동 — 재고 관리 기능
+
+주문 시 상품명을 자유 텍스트로 입력하던 방식에서, **실재하는 `Product`(상품 마스터)를 선택하고 재고를 검증·차감**하는 방식으로 바꾼 기능. 새 도메인(`product` 패키지)을 하나 더 추가하고, 기존 `order` 도메인과 연결하는 과정에서 나온 문법/구조를 정리.
+
+### 14-1. 엔티티가 스스로 검증하는 도메인 메서드 (setter가 아닌 "의미 있는 메서드")
+
+```java
+// product/entity/Product.java
+@Entity
+@Table(name = "products")
+public class Product {
+
+    @Column(nullable = false)
+    private Integer stockQuantity;
+
+    /**
+     * 재고 차감 - 재고보다 많은 수량을 차감하려 하면 예외를 던짐
+     */
+    public void decreaseStock(int quantity) {
+        if (this.stockQuantity < quantity) {
+            throw new IllegalStateException(
+                    "재고가 부족합니다 (상품: " + this.name + ", 현재 재고: " + this.stockQuantity + "개)");
+        }
+        this.stockQuantity -= quantity;
+    }
+
+    public void increaseStock(int quantity) {
+        this.stockQuantity += quantity;
+    }
+}
+```
+
+- 기존 `Order.setStatus(status)`처럼 Lombok `@Setter`로 아무 값이나 넣을 수 있게 하지 않고, `decreaseStock(int quantity)`라는 **의미가 담긴 메서드**를 새로 만들어서 그 안에서 검증까지 함께 수행.
+- 💡 **왜 서비스(`ProductService`)가 아니라 엔티티(`Product`)에 이 로직을 두는가**: "재고는 음수가 될 수 없다"는 규칙은 `Product`가 가진 데이터(`stockQuantity`) 자체에 대한 규칙이기 때문. 엔티티 스스로 이 규칙을 지키게 하면, 앞으로 누가 재고를 건드리는 코드를 새로 짜더라도 `decreaseStock()`을 통하지 않고는 재고를 깨뜨릴 방법이 없음.
+
+### 14-2. 서비스 계층에서는 엔티티 메서드를 "호출"만 함
+
+```java
+// product/service/ProductService.java
+@Transactional
+public void decreaseStock(Long productId, int quantity) {
+    Product product = getProduct(productId);
+    product.decreaseStock(quantity); // 검증+차감을 엔티티에 위임, 변경 감지로 UPDATE 자동 실행
+}
+```
+
+- 서비스는 "누가 호출했는지, 어떤 트랜잭션 범위인지"만 신경 쓰고, **"재고가 부족하면 안 된다"는 판단 자체는 엔티티가 처리**. 서비스와 엔티티의 책임이 명확히 나뉨.
+
+### 14-3. 서로 다른 도메인(Service)끼리 연결하기 — 의존 방향
+
+```java
+// order/service/OrderService.java
+@Service
+@RequiredArgsConstructor
+public class OrderService {
+    private final OrderRepository orderRepository;
+    private final ProductService productService; // ← order 도메인이 product 도메인을 의존
+
+    @Transactional
+    public Order create(OrderCreateRequest req, String username) {
+        Product product = productService.getProduct(req.getProductId());
+        productService.decreaseStock(product.getId(), req.getQuantity()); // 먼저 재고 차감 시도
+
+        Order order = Order.builder()
+                .product(product)
+                .productName(product.getName()) // 주문 시점 이름을 스냅샷으로 복사
+                ...
+                .build();
+
+        return orderRepository.save(order);
+    }
+}
+```
+
+- `OrderService`가 `ProductService`를 주입받아 사용 — **한쪽 도메인(주문)이 다른 도메인(상품)의 서비스를 호출하는 구조**. 반대로 `ProductService`는 `OrderService`를 알 필요가 없음(단방향 의존).
+- 💡 **재고 차감을 먼저 하고 주문 저장을 나중에 하는 순서가 중요한 이유**: `decreaseStock()`에서 예외가 발생하면 그 아래 코드(주문 생성)는 아예 실행되지 않고, 이미 실행된 재고 차감도 `@Transactional`에 의해 롤백됨. **"검증이 필요한 부수효과(재고 차감)를 먼저 실행"**해서 실패를 앞단에서 걸러내는 패턴.
+
+### 14-4. 여러 Service를 넘나드는 하나의 트랜잭션
+
+```java
+@Transactional                                  // ① OrderService.create() 트랜잭션 시작
+public Order create(...) {
+    productService.decreaseStock(...);           // ② ProductService의 @Transactional 메서드 호출
+                                                   //    → 이미 열려있는 ①의 트랜잭션에 합류(REQUIRED, 기본값)
+    orderRepository.save(order);                 // ③ 같은 트랜잭션 안에서 실행
+}                                                  // ④ 여기서 커밋. 중간에 예외 나면 ②③ 모두 롤백
+```
+
+- Spring의 `@Transactional` 기본 전파 옵션은 `REQUIRED` — **이미 트랜잭션이 열려있으면 새로 만들지 않고 거기에 합류**. 그래서 서로 다른 `@Service` 빈을 호출하며 여러 테이블(orders, products)을 건드려도 **"전부 성공하거나 전부 실패"**가 보장됨.
+
+### 14-5. 상태 값에 따라 부수 효과를 분기하기
+
+```java
+// OrderService.updateStatus() / cancel()
+if (previousStatus != status) {
+    recordStatusHistory(order, previousStatus, status, user);
+
+    // "취소"라는 특정 상태로 바뀔 때만 재고를 복구
+    if (status == OrderStatus.CANCELLED) {
+        productService.increaseStock(order.getProduct().getId(), order.getQuantity());
+    }
+}
+```
+
+- 관리자가 상태 변경 화면에서 상태를 `CANCELLED`로 바꾸는 경우와, 사용자가 "취소" 버튼을 누르는 경우(`cancel()`) **두 가지 경로 모두 재고가 복구되도록** — 같은 결과(취소)로 이어지는 서로 다른 진입점에서 부수 효과(재고 복구)를 빠뜨리지 않는 게 포인트.
+
+### 14-6. 폼 select box와 서버 검증 실패 시 목록 다시 채우기
+
+```java
+// OrderController.java
+@PostMapping
+public String create(@Valid @ModelAttribute OrderCreateRequest orderCreateRequest,
+                     BindingResult bindingResult, ..., Model model) {
+    if (bindingResult.hasErrors()) {
+        model.addAttribute("products", productService.findAll()); // ← 빠뜨리기 쉬운 부분!
+        return "order/create";
+    }
+    try {
+        orderService.create(orderCreateRequest, userDetails.getUsername());
+    } catch (IllegalStateException e) {           // 재고 부족
+        model.addAttribute("errorMsg", e.getMessage());
+        model.addAttribute("products", productService.findAll()); // 여기서도 다시 채워야 함
+        return "order/create";
+    }
+    ...
+}
+```
+
+```html
+<select id="productId" th:field="*{productId}">
+    <option value="">상품을 선택하세요</option>
+    <option th:each="p : ${products}"
+            th:value="${p.id}"
+            th:text="${p.name} + ' (재고 ' + ${p.stockQuantity} + '개)'"
+            th:disabled="${p.stockQuantity == 0}"></option>
+</select>
+```
+
+- ⚠️ **실수 포인트**: `GET /orders/new`에서만 `products`를 모델에 담고, `POST /orders`가 검증 실패로 같은 화면(`order/create`)을 다시 그릴 때 `products`를 안 채우면 **select box가 텅 비어버림**. 폼을 다시 그리는 모든 반환 경로에서 select box에 필요한 데이터를 매번 다시 채워줘야 함.
+- `th:disabled="${p.stockQuantity == 0}"` : 품절 상품은 아예 선택 못 하게 드롭다운에서 비활성화.
+
+---
+
+## 15. ✅ 복습용 체크리스트
 
 스스로 설명할 수 있는지 체크해보세요.
 
@@ -732,6 +876,9 @@ public List<OrderStatusHistory> getStatusHistory(Long id, String username) {
 - [ ] `OrderStatusHistory.fromStatus`만 `nullable = false`를 빼고 설계한 이유는?
 - [ ] 여러 메서드(`create`/`updateStatus`/`cancel`)에서 공통 저장 로직을 `private` 헬퍼로 뽑는 이유(DRY)는?
 - [ ] Thymeleaf `th:block`과 HTML `<template>` 태그의 차이는? 왜 `<template>`을 쓰면 화면에 안 보이는 버그가 생기는가?
+- [ ] `Product.decreaseStock()`처럼 검증 로직을 setter 대신 엔티티의 별도 메서드로 두는 이유는?
+- [ ] `OrderService`가 `ProductService`를 주입받아 호출할 때, 두 서비스의 `@Transactional`이 어떻게 하나로 묶이는가? (전파 옵션 `REQUIRED`)
+- [ ] 폼 검증 실패로 같은 화면을 다시 그릴 때 `select` 옵션 목록을 다시 채워야 하는 이유는?
 
 ---
 

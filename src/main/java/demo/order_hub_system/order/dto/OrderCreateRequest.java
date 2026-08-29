@@ -14,12 +14,11 @@ import java.math.BigDecimal;
 public class OrderCreateRequest {
 
     /**
-     * @NotBlank : null, "", "  " 모두 거부
-     * @Size(max) : 최대 길이 제한
+     * 주문할 상품의 id (등록된 상품 중에서 선택)
+     * 재고 관리 도입 이후 상품명을 직접 입력하지 않고, 실재하는 Product를 선택하도록 변경
      */
-    @NotBlank(message = "상품명을 입력해주세요")
-    @Size(max = 200, message = "상품명은 200자 이하여야 합니다")
-    private String productName;
+    @NotNull(message = "상품을 선택해주세요")
+    private Long productId;
 
     /**
      * Integer 타입이므로 null 체크는 @NotNull 사용 (@NotBlank는 문자열 전용)

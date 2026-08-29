@@ -1,5 +1,7 @@
 package demo.order_hub_system.config;
 
+import demo.order_hub_system.product.entity.Product;
+import demo.order_hub_system.product.repository.ProductRepository;
 import demo.order_hub_system.user.entity.User;
 import demo.order_hub_system.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -7,6 +9,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+
+import java.math.BigDecimal;
 
 /**
  * 애플리케이션 최초 실행 시 초기 데이터를 DB에 삽입하는 클래스
@@ -28,6 +32,7 @@ public class DataInitializer implements CommandLineRunner {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder; // BCryptPasswordEncoder (SecurityConfig에서 등록)
+    private final ProductRepository productRepository; // 초기 상품(재고) 데이터 생성용
 
     /**
      * Spring Boot 구동 완료 후 자동 실행
@@ -63,6 +68,16 @@ public class DataInitializer implements CommandLineRunner {
         userRepository.save(admin);
         userRepository.save(user);
 
-        log.info("초기 데이터 생성 완료 - admin(admin123), user1(user123)");
+        // 초기 상품(재고) 데이터 생성 - 주문 등록 화면에서 선택할 상품이 있어야 하므로 몇 개 시드로 넣어둠
+        productRepository.save(Product.builder()
+                .name("무선 키보드").price(new BigDecimal("45000")).stockQuantity(50).build());
+        productRepository.save(Product.builder()
+                .name("무선 마우스").price(new BigDecimal("25000")).stockQuantity(80).build());
+        productRepository.save(Product.builder()
+                .name("27인치 모니터").price(new BigDecimal("320000")).stockQuantity(15).build());
+        productRepository.save(Product.builder()
+                .name("노트북 거치대").price(new BigDecimal("18000")).stockQuantity(0).build()); // 품절 상태 예시
+
+        log.info("초기 데이터 생성 완료 - admin(admin123), user1(user123), 샘플 상품 4종");
     }
 }

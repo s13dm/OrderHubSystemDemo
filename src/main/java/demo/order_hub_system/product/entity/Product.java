@@ -27,8 +27,15 @@ import java.time.LocalDateTime;
 @Builder
 public class Product {
 
+    /**
+     * 기본키 컬럼명을 명시적으로 product_id로 지정
+     * Order 쪽에서 이미 FK 컬럼명을 "product_id"로 참조하고 있어(Order.product 필드의 @JoinColumn),
+     * PK 쪽도 같은 이름으로 맞춰서 "무엇을 가리키는 id인지" 테이블만 봐도 명확하게 함
+     * (자바 필드명/getId()·setId()는 그대로 유지 — DB 컬럼명만 바뀜)
+     */
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "product_id")
     private Long id;
 
     /**

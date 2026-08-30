@@ -29,6 +29,9 @@ dependencies {
 	annotationProcessor 'org.projectlombok:lombok'
 	testImplementation 'org.springframework.boot:spring-boot-starter-test'
 	testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
+	// spring-boot-starter-test가 이걸 전이(transitive)로 끌고 오지 않는 구성이 있어 명시적으로 추가
+	// (@DataJpaTest, TestEntityManager 등 JPA 테스트 슬라이스 어노테이션이 이 모듈에 들어있음)
+	testImplementation 'org.springframework.boot:spring-boot-test-autoconfigure'
 	testCompileOnly 'org.projectlombok:lombok'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 	// @DataJpaTest가 MySQL 대신 자동으로 교체해 쓰는 내장 테스트 DB (낙관적 락 충돌 테스트용)

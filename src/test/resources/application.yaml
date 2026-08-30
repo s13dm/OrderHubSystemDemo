@@ -1,0 +1,14 @@
+# 테스트 전용 설정 - src/test/resources는 클래스패스 우선순위가 src/main/resources보다 높아서
+# 테스트 실행 시 이 파일이 main의 application.yaml을 완전히 대체함 (MySQL 대신 H2 사용)
+spring:
+  datasource:
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;MODE=MySQL
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop   # 테스트 시작 시 스키마 생성, 끝나면 삭제
+    show-sql: false
+server:
+  port: 0   # 임의의 빈 포트 사용 (webEnvironment=NONE인 테스트에서는 사실상 미사용)

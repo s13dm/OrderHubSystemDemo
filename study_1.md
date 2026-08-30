@@ -903,13 +903,23 @@ class DecreaseStock {
 
 ### 15-3. 낙관적 락 충돌을 실제로 재현하는 통합 테스트
 
+> ⚠️ **버전 이슈로 한 번 수정됨**: 원래 `@DataJpaTest` + `TestEntityManager`로 작성했으나,
+> 이 프로젝트가 쓰는 Spring Boot 4.1.0에서는 `spring-boot-test-autoconfigure` 모듈이
+> `spring-boot-test`에만 의존할 뿐 JPA 테스트 슬라이스(`@DataJpaTest`)를 제공하지 않아
+> (`./gradlew dependencies`로 전체 의존성 트리를 까봐도 어디에도 없음을 확인)
+> `@SpringBootTest` + 표준 JPA `EntityManager`로 재작성했음. 아래는 실제 동작하는 최종 코드.
+
 ```java
 // test/.../product/entity/ProductOptimisticLockTest.java
-@DataJpaTest
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE) // 내장 톰캣 없이 컨텍스트만 로드
+@Transactional // 테스트 전체를 하나의 트랜잭션으로 묶고, 끝나면 자동 롤백
 class ProductOptimisticLockTest {
 
-    @Autowired private TestEntityManager em;
-    @Autowired private ProductRepository productRepository;
+    @PersistenceContext
+    private EntityManager em;              // jakarta.persistence 표준 API - Boot 버전에 안 흔들림
+
+    @Autowired
+    private ProductRepository productRepository;
 
     @Test
     void concurrentUpdate_throwsOptimisticLockException() {
@@ -937,11 +947,27 @@ class ProductOptimisticLockTest {
 }
 ```
 
-- **`@DataJpaTest`**: 컨트롤러/서비스 없이 JPA 관련 빈(Repository, EntityManager)만 로드하는 "슬라이스 테스트". `@SpringBootTest`보다 가볍고 빠름.
-- **테스트용 H2 DB**: `build.gradle`에 `testRuntimeOnly 'com.h2database:h2'`를 추가하면, `@DataJpaTest`가 `application.yaml`의 MySQL 설정 대신 **자동으로 내장 인메모리 DB로 교체**해서 테스트를 실행함 — 실제 MySQL 서버 없이도 DB 연동 테스트 가능.
+```yaml
+# test/resources/application.yaml - src/test/resources는 클래스패스 우선순위가
+# src/main/resources보다 높아서, 테스트 실행 시 이 파일이 main의 MySQL 설정을 완전히 대체함
+spring:
+  datasource:
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;MODE=MySQL
+    driver-class-name: org.h2.Driver
+    username: sa
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+```
+
+- **왜 `@DataJpaTest`가 아니라 `@SpringBootTest`인가**: `@DataJpaTest`는 프레임워크가 제공하는 "테스트 슬라이스"인데, 프레임워크 버전에 따라 그 구성 모듈이 바뀌거나 빠질 수 있음(이번 사례가 그 예). `EntityManager`는 JPA 표준(jakarta.persistence) 자체라 어떤 Spring Boot 버전에서도 흔들리지 않는, **더 낮은 레벨이지만 더 안정적인** 선택.
+- **`@PersistenceContext`**: `@Autowired`와 달리 JPA 스펙이 정의한 표준 주입 어노테이션. Spring이 트랜잭션 범위에 맞는 공유 `EntityManager`를 주입해줌.
+- **`webEnvironment = WebEnvironment.NONE`**: 내장 톰캣을 아예 띄우지 않음 — Repository 계층만 검증하면 되므로 웹 서버가 필요 없어 컨텍스트 로딩이 더 가볍고 빠름.
+- **테스트 전용 `application.yaml`**: Gradle은 `src/test/resources`를 `src/main/resources`보다 클래스패스 앞에 둠. 그래서 테스트 실행 시엔 이 파일이 메인 설정(MySQL)을 통째로 대체하고 H2를 사용하게 됨 — 부수 효과로 기존 `OrderHubSystemApplicationTests`(`contextLoads`)도 이제 실제 MySQL 서버 없이 통과 가능해짐.
 - **"동시성"을 스레드 없이 재현하는 트릭**: 진짜로 스레드 두 개를 띄우지 않고도, `em.clear()`로 영속성 컨텍스트를 비우고 다시 조회하는 방식으로 "서로 다른 시점에 각자 읽은 두 트랜잭션"을 **결정적(deterministic)으로** 재현. 매번 같은 순서로 실행되니 테스트가 흔들리지(flaky) 않음.
 - **RED → GREEN**: `@Version` 필드를 추가하기 전에는 `staleB`의 `saveAndFlush()`가 예외 없이 그냥 성공해버려서(나중 저장이 먼저 저장을 덮어씀) `assertThatThrownBy`가 실패했음 → `@Version` 추가 후 정확히 통과.
 - `ObjectOptimisticLockingFailureException` : Spring이 JPA 표준 예외(`jakarta.persistence.OptimisticLockException`)를 감싸서 던지는 Spring 전용 예외. Spring Data JPA의 `save()`(내부적으로 `EntityManager.merge()` 호출)에서 버전 불일치가 감지되면 이 예외가 발생.
+- 💡 **실무 교훈**: 프레임워크가 제공하는 "편의 어노테이션"(`@DataJpaTest` 등)은 편하지만 버전에 따라 내부 구성이 바뀔 수 있음. 표준 스펙(JPA `EntityManager`) 위에 테스트를 짜두면 프레임워크 버전이 바뀌어도 더 오래 살아남는 경우가 많음.
 
 ---
 
@@ -969,7 +995,8 @@ class ProductOptimisticLockTest {
 - [ ] `OrderService`가 `ProductService`를 주입받아 호출할 때, 두 서비스의 `@Transactional`이 어떻게 하나로 묶이는가? (전파 옵션 `REQUIRED`)
 - [ ] 폼 검증 실패로 같은 화면을 다시 그릴 때 `select` 옵션 목록을 다시 채워야 하는 이유는?
 - [ ] `@Version` 필드 하나만 추가하면 Hibernate가 UPDATE 문에 무엇을 자동으로 붙여주는가?
-- [ ] `@DataJpaTest`가 MySQL 대신 H2로 자동 교체되는 조건은? (build.gradle에 무엇이 있어야 하는가)
+- [ ] `src/test/resources`가 `src/main/resources`보다 클래스패스 우선순위가 높다는 게 왜 테스트에서 MySQL 대신 H2를 쓰게 해주는가?
+- [ ] `@DataJpaTest` 같은 프레임워크 편의 어노테이션 대신 JPA 표준 `EntityManager`로 테스트를 짜면 어떤 점에서 더 안정적인가?
 - [ ] 스레드를 직접 띄우지 않고도 "동시성 충돌"을 테스트에서 재현할 수 있는 방법은?
 - [ ] TDD의 Red → Green → Refactor 사이클을 이번 낙관적 락 구현 과정에 대입해 설명할 수 있는가?
 

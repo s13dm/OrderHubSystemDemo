@@ -24,7 +24,8 @@
 14. [재고(Product) 도메인 연동 — 재고 관리 기능](#14-재고product-도메인-연동--재고-관리-기능)
 15. [낙관적 락(@Version) 적용 + TDD 테스트 코드](#15-낙관적-락version-적용--tdd-테스트-코드)
 16. [N+1 문제 해결 — @EntityGraph / JOIN FETCH](#16-n1-문제-해결--entitygraph--join-fetch)
-17. [✅ 복습용 체크리스트](#17-복습용-체크리스트)
+17. [비관적 락(Pessimistic Lock) 적용 + 동시성 TDD 테스트](#17-비관적-락pessimistic-lock-적용--동시성-tdd-테스트)
+18. [✅ 복습용 체크리스트](#18-복습용-체크리스트)
 
 ---
 
@@ -1051,7 +1052,94 @@ List<OrderStatusHistory> findByOrderWithChangedByOrderByChangedAtDesc(@Param("or
 
 ---
 
-## 17. ✅ 복습용 체크리스트
+## 17. 비관적 락(Pessimistic Lock) 적용 + 동시성 TDD 테스트
+
+낙관적 락(15장)과 대조되는 방식을 실제로 구현하고, **진짜 스레드 두 개**로 "대기(blocking)" 현상 자체를 증명한 기록.
+
+### 17-1. 낙관적 락 테스트와 다르게 짜야 했던 이유
+
+15장의 `ProductOptimisticLockTest`는 스레드 하나로 `em.clear()`를 반복해 "서로 다른 시점"을 흉내내는 것만으로 충분했습니다. 낙관적 락은 **"저장하는 순간에만" 충돌을 확인**하기 때문에, 순서만 맞으면 진짜 동시 실행이 없어도 같은 상황을 재현할 수 있었던 것.
+
+비관적 락은 다릅니다 — **"조회하는 즉시" 잠그고, 다른 트랜잭션을 실제로 멈춰 세우는 것**이 핵심 동작이라, 이걸 증명하려면 **정말로 스레드 두 개를 동시에 띄워서 "하나가 기다리는지"를 시간으로 재는 수밖에 없습니다.**
+
+### 17-2. `@Lock(LockModeType.PESSIMISTIC_WRITE)` — SQL을 바꿔치기
+
+```java
+// product/repository/ProductRepository.java
+@Lock(LockModeType.PESSIMISTIC_WRITE)
+@Query("SELECT p FROM Product p WHERE p.id = :id")
+Optional<Product> findByIdForUpdate(@Param("id") Long id);
+```
+
+- `@Lock` 어노테이션 하나로, 이 쿼리 메서드가 실행하는 SQL이 평범한 `SELECT`가 아니라 **`SELECT ... FOR UPDATE`**로 바뀝니다.
+- `FOR UPDATE`가 붙은 조회는 그 즉시 해당 행에 DB 레벨의 잠금을 겁니다. 이 트랜잭션이 커밋/롤백되기 전까지, 같은 행을 `PESSIMISTIC_WRITE`로 조회하려는 **다른 트랜잭션은 그 시점에서 그냥 멈춰서 기다립니다** — 이게 "비관적"이라는 이름의 이유("설마 충돌 안 나겠지"가 아니라 "충돌 날 걸 대비해서 아예 미리 잠근다").
+
+### 17-3. 테스트 전용 헬퍼를 따로 만든 이유
+
+```java
+// test/.../product/service/PessimisticLockTestHelper.java
+@Component
+public class PessimisticLockTestHelper {
+    @Transactional
+    public void decreaseStockAndHoldLock(Long productId, int quantity, long holdMillis) throws InterruptedException {
+        Product product = productRepository.findByIdForUpdate(productId).orElseThrow();
+        if (holdMillis > 0) {
+            Thread.sleep(holdMillis); // 잠금을 잡은 채로 일부러 오래 버팀
+        }
+        product.decreaseStock(quantity);
+    }
+}
+```
+
+- **"잠금을 잡은 채로 일부러 `Thread.sleep()`"** 하는 코드는 순전히 테스트 관찰 목적입니다. 실제 서비스 코드(`ProductService`)에 이런 인위적 지연을 넣을 이유가 없어서, **테스트 전용 `@Component`로 분리**했습니다.
+- `src/test/java`에 있어도 `@SpringBootTest`가 메인 애플리케이션과 같은 컴포넌트 스캔 범위(`demo.order_hub_system` 이하)를 쓰기 때문에 **정상적으로 스프링 빈으로 등록**됩니다. 이게 중요한 이유는 아래 17-4에서.
+
+### 17-4. 왜 `@Transactional`이 이번엔 다르게(더) 중요한가
+
+```java
+@Autowired private PessimisticLockTestHelper helper;
+
+Future<?> futureA = executor.submit(() -> helper.decreaseStockAndHoldLock(id, 3, 1500));
+...
+Future<?> futureB = executor.submit(() -> helper.decreaseStockAndHoldLock(id, 2, 0));
+```
+
+- `helper.decreaseStockAndHoldLock(...)`는 **테스트 클래스 바깥의 별도 빈**을 호출하는 것이라(자기 자신 호출이 아님), `@Transactional`이 정상적으로 프록시를 거쳐 **매번 새 트랜잭션**을 만듭니다.
+- 두 스레드가 **동시에** 이 메서드를 호출하면, Spring의 트랜잭션 관리가 스레드별로 독립적이기 때문에(내부적으로 `ThreadLocal` 기반) **진짜로 독립된 두 개의 트랜잭션/DB 커넥션**이 생깁니다 — 이게 실제 운영 환경에서 서로 다른 사용자의 요청이 각자 별도 트랜잭션을 갖는 것과 동일한 조건.
+- ⚠️ **이번 테스트 클래스 자체에는 `@Transactional`을 안 붙였습니다.** 만약 테스트 메서드 전체를 하나의 트랜잭션으로 묶어버리면, "독립된 두 트랜잭션"이라는 전제 자체가 깨져서 비관적 락의 대기 현상을 재현할 수 없습니다.
+
+### 17-5. "대기했다"는 것을 시간으로 증명하기
+
+```java
+Thread.sleep(300); // A가 먼저 잠금을 잡을 시간을 벌어줌
+
+long beforeB = System.currentTimeMillis();
+Future<?> futureB = executor.submit(() -> helper.decreaseStockAndHoldLock(id, 2, 0));
+futureA.get(10, TimeUnit.SECONDS);
+futureB.get(10, TimeUnit.SECONDS);
+long elapsedForB = System.currentTimeMillis() - beforeB;
+
+assertThat(elapsedForB).isGreaterThanOrEqualTo(900); // A가 풀어줄 때까지 B가 기다렸어야 함
+```
+
+- A는 잠금을 잡고 1500ms 동안 버팁니다. B는 A가 시작하고 300ms 뒤에 같은 행에 접근을 시도합니다.
+- 비관적 락이 정상 작동한다면, B는 **A가 커밋(=잠금 해제)할 때까지 자기 코드를 실행조차 못 하고 대기**해야 하므로, B를 시작해서 끝날 때까지 걸린 시간이 대략 `1500 - 300 = 1200ms` 근처가 되어야 합니다. (테스트 환경 편차를 감안해 `900ms 이상`으로 여유 있게 검증)
+- 마지막에 최종 재고(`10 - 3 - 2 = 5`)가 정확한지도 함께 확인 — **동시에 실행됐어도 순서가 보장되어 데이터가 안전하다**는 걸 보여줌.
+
+### 17-6. 낙관적 락과 나란히 놓고 보면
+
+| | 낙관적 락 테스트 (15장) | 비관적 락 테스트 (17장) |
+|---|---|---|
+| 실제 스레드 필요한가 | ❌ (한 스레드 + `em.clear()`로 시뮬레이션 가능) | ✅ (진짜 동시 실행이 있어야 "대기"를 관찰 가능) |
+| 무엇을 어서션하는가 | 예외 타입(`ObjectOptimisticLockingFailureException`) | **걸린 시간**(대기했다는 증거) + 최종 데이터 정합성 |
+| `@Transactional` 위치 | 테스트 메서드 전체 (하나의 트랜잭션) | 헬퍼 메서드에만 (스레드마다 독립된 트랜잭션이어야 함) |
+| 실패 시 무엇이 일어나는가 | 두 번째 쪽이 예외를 받고 끝남 | 두 번째 쪽이 그냥 오래 기다렸다가 정상 처리됨 |
+
+> ⚠️ **H2 참고**: 이 테스트는 H2 인메모리 DB(테스트 전용 설정) 위에서 돕니다. `FOR UPDATE`의 행 단위 잠금 동작은 DB 엔진마다 세부 구현이 조금씩 다를 수 있어서(H2 vs 실제 운영 환경의 MySQL), "대기했다"는 큰 그림은 동일하게 확인되지만 정확한 대기 시간 수치는 환경에 따라 다소 흔들릴 수 있습니다 — 그래서 어서션에 넉넉한 여유 마진을 뒀습니다.
+
+---
+
+## 18. ✅ 복습용 체크리스트
 
 스스로 설명할 수 있는지 체크해보세요.
 
@@ -1082,6 +1170,9 @@ List<OrderStatusHistory> findByOrderWithChangedByOrderByChangedAtDesc(@Param("or
 - [ ] N+1 문제의 "N"이 정확히 무엇을 세는 숫자인지 설명할 수 있는가? (이력 건수 vs 등장 인물 수)
 - [ ] `SessionFactory.getStatistics().getPrepareStatementCount()`가 무엇을 세어주는지, 이걸로 왜 N+1을 어서션으로 증명할 수 있는지 설명할 수 있는가?
 - [ ] `@EntityGraph`와 JPQL `JOIN FETCH`가 결과적으로 같은 SQL을 만들어내는 두 가지 다른 방법이라는 걸 설명할 수 있는가?
+- [ ] `@Lock(LockModeType.PESSIMISTIC_WRITE)`이 SQL을 어떻게 바꾸는지, 왜 그게 다른 트랜잭션을 "대기"시키는지 설명할 수 있는가?
+- [ ] 낙관적 락 테스트는 스레드 하나로 충분한데, 비관적 락 테스트는 왜 진짜 스레드 두 개가 필요한지 설명할 수 있는가?
+- [ ] 테스트에서 "잠금을 잡은 채로 `Thread.sleep()`"하는 헬퍼를 프로덕션 코드가 아니라 별도 테스트 전용 빈으로 분리한 이유는?
 
 ---
 

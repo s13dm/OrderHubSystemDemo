@@ -23,7 +23,8 @@
 13. [감사 로그(Audit Log) 패턴 — 주문 상태 변경 이력](#13-감사-로그audit-log-패턴--주문-상태-변경-이력)
 14. [재고(Product) 도메인 연동 — 재고 관리 기능](#14-재고product-도메인-연동--재고-관리-기능)
 15. [낙관적 락(@Version) 적용 + TDD 테스트 코드](#15-낙관적-락version-적용--tdd-테스트-코드)
-16. [✅ 복습용 체크리스트](#16-복습용-체크리스트)
+16. [N+1 문제 해결 — @EntityGraph / JOIN FETCH](#16-n1-문제-해결--entitygraph--join-fetch)
+17. [✅ 복습용 체크리스트](#17-복습용-체크리스트)
 
 ---
 
@@ -971,7 +972,86 @@ spring:
 
 ---
 
-## 16. ✅ 복습용 체크리스트
+## 16. N+1 문제 해결 — @EntityGraph / JOIN FETCH
+
+`order/detail.html`의 상태 변경 이력 타임라인(13장)에 **이미 존재하던 N+1 문제**를 찾아서, TDD로 증명하고 고친 기록.
+
+### 16-1. 문제가 어디 있었는가
+
+```html
+<!-- order/detail.html -->
+<div class="history-item" th:each="h : ${statusHistory}">
+    ...
+    <div class="who" th:text="${h.changedBy.username}"></div>  <!-- ← 매 항목마다 LAZY 필드 접근 -->
+</div>
+```
+
+```java
+// order/entity/OrderStatusHistory.java
+@ManyToOne(fetch = FetchType.LAZY)
+@JoinColumn(name = "changed_by", nullable = false)
+private User changedBy;
+```
+
+- `statusHistory` 목록을 조회하는 쿼리 1번 + `th:each`가 돌면서 각 항목의 `changedBy.username`에 접근할 때마다 **그 User를 조회하는 쿼리가 추가로 나감**
+- 정확히는 "이력 건수만큼"이 아니라 **"이력에 등장하는 서로 다른 사용자 수만큼"** 추가 쿼리가 나감 (같은 사용자를 한 번 로딩하면 영속성 컨텍스트에 캐시되어 재사용됨) — 이게 N+1의 N
+
+### 16-2. 쿼리 횟수를 눈이 아니라 코드로 세기 (Hibernate Statistics)
+
+```java
+// test/.../order/repository/OrderStatusHistoryNPlusOneTest.java
+SessionFactory sessionFactory = em.getEntityManagerFactory().unwrap(SessionFactory.class);
+Statistics statistics = sessionFactory.getStatistics();
+statistics.setStatisticsEnabled(true);
+...
+statistics.clear(); // 세팅 데이터 삽입 쿼리는 카운트에서 제외
+
+List<OrderStatusHistory> histories = historyRepository.findByOrderOrderByChangedAtDesc(order);
+for (OrderStatusHistory h : histories) {
+    h.getChangedBy().getUsername(); // 화면 렌더링을 흉내냄 - LAZY 필드를 강제로 초기화
+}
+
+long queryCount = statistics.getPrepareStatementCount(); // 실제 DB에 나간 쿼리(prepared statement) 개수
+assertThat(queryCount).isEqualTo(1);
+```
+
+- `em.getEntityManagerFactory().unwrap(SessionFactory.class)` : JPA 표준 인터페이스(`EntityManagerFactory`) 뒤에 숨어있는 Hibernate 전용 객체(`SessionFactory`)를 꺼내는 방법. `unwrap()`은 "JPA 스펙 뒤에 있는 구현체 전용 기능을 쓰고 싶을 때" 쓰는 표준 탈출구.
+- `Statistics.getPrepareStatementCount()` : 이번 세션에서 실제로 DB에 날아간 SQL 문 개수를 세어줌 — **콘솔 로그를 눈으로 세는 대신 어서션으로 자동 검증** 가능해짐.
+- **RED**: `@EntityGraph`를 붙이기 전엔 `queryCount`가 3(목록 1 + 등장인물 2명)이 나와서 `isEqualTo(1)` 실패.
+- **GREEN**: 아래 어노테이션을 추가한 뒤 `queryCount`가 1로 줄어들어 통과.
+
+### 16-3. 해결책 1 — `@EntityGraph`
+
+```java
+// order/repository/OrderStatusHistoryRepository.java
+@EntityGraph(attributePaths = "changedBy")
+List<OrderStatusHistory> findByOrderOrderByChangedAtDesc(Order order);
+```
+
+- 메서드 이름 기반 쿼리(Query Method)에 **어노테이션 하나만 추가**하면, Spring Data JPA가 "이 메서드를 호출할 때는 `changedBy`까지 JOIN해서 한 번에 가져와라"는 힌트를 Hibernate에 전달.
+- 엔티티 자체의 `fetch = FetchType.LAZY` 설정은 그대로 유지됨 — 다른 곳에서 이 메서드를 안 거치고 `OrderStatusHistory`를 조회하면 여전히 LAZY로 동작. **이 메서드 호출 한정으로만** EAGER처럼 동작하게 만드는 것.
+
+### 16-4. 해결책 2 — JPQL `JOIN FETCH` (비교용으로 같이 구현)
+
+```java
+@Query("SELECT h FROM OrderStatusHistory h JOIN FETCH h.changedBy WHERE h.order = :order ORDER BY h.changedAt DESC")
+List<OrderStatusHistory> findByOrderWithChangedByOrderByChangedAtDesc(@Param("order") Order order);
+```
+
+- `JOIN FETCH` : JPQL 문법으로, "연관된 엔티티를 별도 쿼리가 아니라 이 쿼리의 JOIN 결과에 즉시 포함시켜라"는 뜻. 실행되는 실제 SQL은 `@EntityGraph`를 쓴 경우와 사실상 동일함.
+- `@Param("order")` : JPQL의 `:order` 자리표시자와 메서드 파라미터를 이름으로 연결해주는 어노테이션.
+
+| | `@EntityGraph` | `JOIN FETCH` |
+|---|---|---|
+| 적용 대상 | 메서드 이름 기반 쿼리에도 어노테이션만 추가하면 됨 | 직접 JPQL을 작성해야 함 |
+| 가독성 | 무엇을 함께 가져오는지 어노테이션 속성(`attributePaths`)에서 확인 | 쿼리문 자체에 JOIN이 명시적으로 드러남 (조건이 복잡해질수록 유리) |
+| 결과 | 실행 SQL 사실상 동일 |  |
+
+두 방식 모두 테스트에서 `queryCount == 1`로 동일하게 검증됨 — **정답이 하나가 아니라, 상황에 맞는 스타일을 고르면 되는 문제**라는 걸 보여주는 예시.
+
+---
+
+## 17. ✅ 복습용 체크리스트
 
 스스로 설명할 수 있는지 체크해보세요.
 
@@ -999,6 +1079,9 @@ spring:
 - [ ] `@DataJpaTest` 같은 프레임워크 편의 어노테이션 대신 JPA 표준 `EntityManager`로 테스트를 짜면 어떤 점에서 더 안정적인가?
 - [ ] 스레드를 직접 띄우지 않고도 "동시성 충돌"을 테스트에서 재현할 수 있는 방법은?
 - [ ] TDD의 Red → Green → Refactor 사이클을 이번 낙관적 락 구현 과정에 대입해 설명할 수 있는가?
+- [ ] N+1 문제의 "N"이 정확히 무엇을 세는 숫자인지 설명할 수 있는가? (이력 건수 vs 등장 인물 수)
+- [ ] `SessionFactory.getStatistics().getPrepareStatementCount()`가 무엇을 세어주는지, 이걸로 왜 N+1을 어서션으로 증명할 수 있는지 설명할 수 있는가?
+- [ ] `@EntityGraph`와 JPQL `JOIN FETCH`가 결과적으로 같은 SQL을 만들어내는 두 가지 다른 방법이라는 걸 설명할 수 있는가?
 
 ---
 

@@ -10,5 +10,9 @@ spring:
     hibernate:
       ddl-auto: create-drop   # 테스트 시작 시 스키마 생성, 끝나면 삭제
     show-sql: false
+    properties:
+      hibernate:
+        # 테스트에서 실행된 쿼리 개수를 코드로 셀 수 있게 함 (N+1 문제 증명용)
+        generate_statistics: true
 server:
   port: 0   # 임의의 빈 포트 사용 (webEnvironment=NONE인 테스트에서는 사실상 미사용)

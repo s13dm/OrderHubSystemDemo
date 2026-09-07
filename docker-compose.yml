@@ -1,0 +1,50 @@
+# 로컬에서 "앱 컨테이너 + DB 컨테이너"를 함께 띄우는 배포 연습용 구성
+#
+# 실행: docker compose up --build
+# 종료: docker compose down          (컨테이너만 제거, DB 데이터는 volume에 남음)
+#      docker compose down -v        (DB 데이터까지 완전히 초기화)
+#
+# 접속: http://localhost:8082/auth/login
+
+services:
+  # ── DB 컨테이너 ──────────────────────────────────────────────
+  mysql:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: 1234
+      MYSQL_DATABASE: orderdb
+    ports:
+      # 호스트 3307 -> 컨테이너 3306
+      # 로컬에 이미 MySQL(3306)이 떠 있을 수 있어서 호스트 쪽 포트를 일부러 다르게 매핑함
+      # (컨테이너 "내부"에서는 여전히 3306이라, app 컨테이너는 3306으로 접속함 - 아래 SPRING_DATASOURCE_URL 참고)
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql   # 컨테이너를 지워도 DB 데이터는 이 볼륨에 남음
+    healthcheck:
+      # MySQL이 "포트는 열렸지만 아직 초기화 중"인 상태에서 app이 먼저 붙어버리는 걸 방지
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p1234"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── 앱 컨테이너 ──────────────────────────────────────────────
+  app:
+    build: .                # 같은 디렉터리의 Dockerfile로 이미지 빌드
+    depends_on:
+      mysql:
+        condition: service_healthy   # mysql이 healthcheck를 통과할 때까지 app 컨테이너 시작을 미룸
+    ports:
+      - "8082:8082"
+    environment:
+      # Spring Boot는 application.yaml의 설정값을
+      # "SPRING_설정경로(대문자, .과 -는 _로)" 형태의 환경변수로 덮어쓸 수 있음 (relaxed binding)
+      # 여기서는 application.yaml 파일을 안 건드리고, 컨테이너 환경에 맞는 값만 주입함
+      #   - localhost 대신 "mysql" (도커 컴포즈가 서비스 이름을 자동으로 DNS처럼 해석해줌)
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/orderdb?useSSL=false&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: 1234
+      SPRING_JPA_HIBERNATE_DDL_AUTO: create
+    restart: on-failure   # 혹시 DB 연결 타이밍 문제로 한 번 실패해도 자동 재시도
+
+volumes:
+  mysql_data:

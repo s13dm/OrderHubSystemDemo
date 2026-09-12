@@ -40,7 +40,11 @@ services:
       # "SPRING_설정경로(대문자, .과 -는 _로)" 형태의 환경변수로 덮어쓸 수 있음 (relaxed binding)
       # 여기서는 application.yaml 파일을 안 건드리고, 컨테이너 환경에 맞는 값만 주입함
       #   - localhost 대신 "mysql" (도커 컴포즈가 서비스 이름을 자동으로 DNS처럼 해석해줌)
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/orderdb?useSSL=false&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+      # allowPublicKeyRetrieval=true : MySQL 8 기본 인증방식(caching_sha2_password)이
+      #   useSSL=false(비암호화 연결) 상태에서 비밀번호 암호화용 RSA 공개키를 요청하는 걸
+      #   드라이버가 기본적으로 차단해서 생기는 "Public Key Retrieval is not allowed" 에러 방지용
+      #   (로컬/사내망 등 신뢰 가능한 환경에서만 쓰는 옵션 - 운영 환경이면 SSL을 켜는 게 정석)
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/orderdb?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: 1234
       SPRING_JPA_HIBERNATE_DDL_AUTO: create

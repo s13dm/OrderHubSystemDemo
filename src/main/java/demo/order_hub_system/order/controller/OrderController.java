@@ -1,7 +1,7 @@
 package demo.order_hub_system.order.controller;
 
 import demo.order_hub_system.order.dto.OrderCreateRequest;
-import demo.order_hub_system.order.entity.Order;
+import demo.order_hub_system.order.dto.OrderDetail;
 import demo.order_hub_system.order.entity.OrderStatus;
 import demo.order_hub_system.order.service.OrderService;
 import demo.order_hub_system.product.service.ProductService;
@@ -15,8 +15,6 @@ import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
-
-import java.util.List;
 
 /**
  * 주문(Order) 관련 HTTP 요청을 처리하는 컨트롤러
@@ -50,9 +48,7 @@ public class OrderController {
     @GetMapping
     public String list(@AuthenticationPrincipal UserDetails userDetails, Model model) {
         // ADMIN이면 전체, USER면 본인 주문만 조회 (서비스에서 권한 분기)
-        List<Order> orders = orderService.getOrdersForUser(userDetails.getUsername());
-        model.addAttribute("orders", orders);
-        model.addAttribute("statuses", OrderStatus.values()); // 상태 필터용 (현재 미사용)
+        model.addAttribute("orders", orderService.getOrdersForUser(userDetails.getUsername()));
         return "order/list"; // templates/order/list.html
     }
 
@@ -115,10 +111,10 @@ public class OrderController {
     public String detail(@PathVariable Long id,
                          @AuthenticationPrincipal UserDetails userDetails,
                          Model model) {
-        Order order = orderService.getOrder(id, userDetails.getUsername());
-        model.addAttribute("order", order);
+        OrderDetail orderDetail = orderService.getOrderDetail(id, userDetails.getUsername());
+        model.addAttribute("order", orderDetail.order());
         model.addAttribute("statuses", OrderStatus.values()); // 상태 변경 select box용
-        model.addAttribute("statusHistory", orderService.getStatusHistory(id, userDetails.getUsername())); // 상태 변경 이력 타임라인
+        model.addAttribute("statusHistory", orderDetail.statusHistory());
         return "order/detail"; // templates/order/detail.html
     }
 
@@ -156,7 +152,7 @@ public class OrderController {
         try {
             orderService.cancel(id, userDetails.getUsername());
             redirectAttributes.addFlashAttribute("successMsg", "주문이 취소되었습니다");
-        } catch (Exception e) {
+        } catch (AccessDeniedException | IllegalStateException e) {
             redirectAttributes.addFlashAttribute("errorMsg", e.getMessage());
         }
         return "redirect:/orders/" + id;

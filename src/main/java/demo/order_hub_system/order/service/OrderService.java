@@ -1,6 +1,7 @@
 package demo.order_hub_system.order.service;
 
 import demo.order_hub_system.order.dto.OrderCreateRequest;
+import demo.order_hub_system.order.dto.OrderDetail;
 import demo.order_hub_system.order.entity.Order;
 import demo.order_hub_system.order.entity.OrderStatus;
 import demo.order_hub_system.order.entity.OrderStatusHistory;
@@ -45,7 +46,7 @@ public class OrderService {
      */
     public List<Order> getOrdersForUser(String username) {
         User user = findUser(username);
-        if (user.getRole() == User.Role.ADMIN) {
+        if (isAdmin(user)) {
             return orderRepository.findAllByOrderByCreatedAtDesc();
         }
         return orderRepository.findByUserOrderByCreatedAtDesc(user);
@@ -61,14 +62,17 @@ public class OrderService {
      */
     public Order getOrder(Long id, String username) {
         User user = findUser(username);
-        Order order = orderRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("주문을 찾을 수 없습니다"));
-
-        // ADMIN이 아니면서 자신의 주문이 아닌 경우 접근 거부
-        if (user.getRole() != User.Role.ADMIN && !order.getUser().getId().equals(user.getId())) {
-            throw new AccessDeniedException("접근 권한이 없습니다");
-        }
+        Order order = findOrder(id);
+        validateOrderAccess(order, user);
         return order;
+    }
+
+    @Transactional(readOnly = true)
+    public OrderDetail getOrderDetail(Long id, String username) {
+        Order order = getOrder(id, username);
+        List<OrderStatusHistory> statusHistory =
+                orderStatusHistoryRepository.findByOrderOrderByChangedAtDesc(order);
+        return new OrderDetail(order, statusHistory);
     }
 
     /**
@@ -90,7 +94,7 @@ public class OrderService {
      *   "얼마인지"는 서버가 가진 Product가 유일한 신뢰 원천(source of truth)이어야
      *   하므로, 사용자 입력은 "무엇을 얼마나"(productId, quantity)까지만 받고
      *   가격 자체는 항상 서버에서 다시 조회해 사용한다.
-     *   (자세한 내용: study_4.md "가격 조작(Price Tampering) 취약점" 참고)
+     *   (자세한 내용: study/study_4.md "가격 조작(Price Tampering) 취약점" 참고)
      *
      * @return 저장된 Order 엔티티 (id가 채워진 상태)
      */
@@ -136,11 +140,10 @@ public class OrderService {
     @Transactional
     public void updateStatus(Long id, OrderStatus status, String username) {
         User user = findUser(username);
-        if (user.getRole() != User.Role.ADMIN) {
+        if (!isAdmin(user)) {
             throw new AccessDeniedException("관리자만 상태를 변경할 수 있습니다");
         }
-        Order order = orderRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("주문을 찾을 수 없습니다"));
+        Order order = findOrder(id);
 
         OrderStatus previousStatus = order.getStatus();
 
@@ -171,12 +174,11 @@ public class OrderService {
     @Transactional
     public void cancel(Long id, String username) {
         User user = findUser(username);
-        Order order = orderRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("주문을 찾을 수 없습니다"));
+        Order order = findOrder(id);
+        validateOrderAccess(order, user);
 
-        // 권한 검사: ADMIN이 아니면서 본인 주문이 아닌 경우
-        if (user.getRole() != User.Role.ADMIN && !order.getUser().getId().equals(user.getId())) {
-            throw new AccessDeniedException("접근 권한이 없습니다");
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new IllegalStateException("이미 취소된 주문입니다");
         }
         // 완료된 주문은 취소 불가
         if (order.getStatus() == OrderStatus.COMPLETED) {
@@ -189,17 +191,6 @@ public class OrderService {
 
         // 취소된 주문의 수량만큼 재고 복구
         productService.increaseStock(order.getProduct().getId(), order.getQuantity());
-    }
-
-    /**
-     * 주문 상태 변경 이력 조회 (권한 검사 포함)
-     *
-     * getOrder()를 재사용하여 "본인 주문이거나 ADMIN"인지 먼저 검증한 뒤 이력을 조회
-     * 주문 상세 페이지에서 변경 타임라인(누가/언제/어떤 상태로)을 보여줄 때 사용
-     */
-    public List<OrderStatusHistory> getStatusHistory(Long id, String username) {
-        Order order = getOrder(id, username); // 내부에서 권한 검사까지 수행됨
-        return orderStatusHistoryRepository.findByOrderOrderByChangedAtDesc(order);
     }
 
     /**
@@ -235,7 +226,7 @@ public class OrderService {
         User user = findUser(username);
 
         // 관리자: 전체 주문 통계
-        if (user.getRole() == User.Role.ADMIN) {
+        if (isAdmin(user)) {
             return Map.of(
                 "total",      orderRepository.count(),                                  // JpaRepository 기본 메서드
                 "pending",    orderRepository.countByStatus(OrderStatus.PENDING),
@@ -265,5 +256,20 @@ public class OrderService {
     private User findUser(String username) {
         return userRepository.findByUsername(username)
                 .orElseThrow(() -> new IllegalArgumentException("사용자를 찾을 수 없습니다"));
+    }
+
+    private Order findOrder(Long id) {
+        return orderRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("주문을 찾을 수 없습니다"));
+    }
+
+    private void validateOrderAccess(Order order, User user) {
+        if (!isAdmin(user) && !order.getUser().getId().equals(user.getId())) {
+            throw new AccessDeniedException("접근 권한이 없습니다");
+        }
+    }
+
+    private boolean isAdmin(User user) {
+        return user.getRole() == User.Role.ADMIN;
     }
 }

@@ -27,7 +27,7 @@ public interface OrderStatusHistoryRepository extends JpaRepository<OrderStatusH
      *     (엔티티 자체의 fetch = LAZY 설정은 그대로 유지한 채, 이 메서드 호출 "이번 한 번만" EAGER처럼 동작)
      *
      * 검증: OrderStatusHistoryNPlusOneTest 참고
-     * (참고: study_2.md의 "N+1 문제와 해결 전략" 섹션)
+     * (참고: study/study_2.md의 "N+1 문제와 해결 전략" 섹션)
      */
     @EntityGraph(attributePaths = "changedBy")
     List<OrderStatusHistory> findByOrderOrderByChangedAtDesc(Order order);

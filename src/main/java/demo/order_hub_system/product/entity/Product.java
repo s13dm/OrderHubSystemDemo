@@ -18,7 +18,7 @@ import java.time.LocalDateTime;
  *   - "재고가 수량보다 적으면 안 된다"는 규칙은 Product 자신의 데이터(stockQuantity)에 대한 규칙
  *   - 이 규칙을 Service가 아닌 엔티티 스스로 지키게 하면(Rich Domain Model),
  *     재고를 다루는 모든 코드가 항상 같은 검증을 통과하게 되어 데이터 무결성이 깨질 여지가 줄어듦
- *   - (참고: study_2.md의 "Anemic vs Rich Domain Model" 항목 참고)
+ *   - (참고: study/study_2.md의 "Anemic vs Rich Domain Model" 항목 참고)
  */
 @Entity
 @Table(name = "products")
@@ -72,7 +72,7 @@ public class Product {
      *     "재고 충분함"으로 판단하고 각자 차감해 재고가 마이너스가 될 수 있음(Race Condition)
      *   - @Version이 있으면 나중에 저장을 시도하는 쪽이 예외를 받으므로, 그 시점에 재시도하거나
      *     "다시 시도해주세요" 안내로 데이터 정합성을 지킬 수 있음
-     *   - (참고: study_2.md "동시성 문제와 재고 관리" 섹션)
+     *   - (참고: study/study_2.md "동시성 문제와 재고 관리" 섹션)
      */
     @Version
     private Long version;

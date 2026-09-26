@@ -48,7 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * TDD로 보면: 수정 전 코드였다면 이 테스트는 FAIL(1원이 저장됨)했을 것이고,
  * 수정 후에는 PASS(상품 실제 단가인 50000원이 저장됨)한다.
  *
- * (자세한 배경: study_4.md "가격 조작(Price Tampering) 취약점" 참고)
+ * (자세한 배경: study/study_4.md "가격 조작(Price Tampering) 취약점" 참고)
  *
  * @AutoConfigureMockMvc 대신 WebApplicationContext + MockMvcBuilders를 직접 쓰는 이유:
  *   이 프로젝트가 쓰는 Spring Boot 버전에서는 spring-boot-test-autoconfigure 모듈이

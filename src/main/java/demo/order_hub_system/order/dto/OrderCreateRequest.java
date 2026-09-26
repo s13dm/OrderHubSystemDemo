@@ -19,7 +19,7 @@ import lombok.Data;
  *   한다. 그래서 가격 관련 입력 자체를 DTO에서 제거했고, OrderService.create()가
  *   항상 productService.getProduct(productId).getPrice()를 사용하도록 강제한다.
  *   → 클라이언트가 무엇을 보내든 주문 가격은 서버가 정한 값으로만 계산된다.
- *   (자세한 내용: study_4.md "가격 조작(Price Tampering) 취약점" 참고)
+ *   (자세한 내용: study/study_4.md "가격 조작(Price Tampering) 취약점" 참고)
  */
 @Data
 public class OrderCreateRequest {

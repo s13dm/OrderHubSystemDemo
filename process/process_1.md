@@ -3,7 +3,7 @@
 > 목표: `POST /auth/register`에 약 20,000건의 가입 요청을 동시성 있게 던져서
 > ① 처리 시간(TPS/응답시간), ② 실패율과 실패 사유, ③ 병목 지점을 확인한다.
 > 이 문서는 스크립트 자체(`loadtest/register_load_test.js`, `loadtest/register_load_test.py`)를
-> **왜 이렇게 구성했는지**에 대한 기록이며, `study_2.md`의 방법론을 이번 케이스에 실전 적용한 사례이기도 하다.
+> **왜 이렇게 구성했는지**에 대한 기록이며, `study/study_2.md`의 방법론을 이번 케이스에 실전 적용한 사례이기도 하다.
 
 ---
 
@@ -109,7 +109,7 @@ python3 loadtest/register_load_test.py                  # 본 실행 (20,000건)
 - Spring Security CSRF 공식 가이드: https://docs.spring.io/spring-security/reference/features/exploits/csrf.html
 - HikariCP 풀 사이징 가이드 (커넥션 풀을 몇 개로 잡아야 하는가): https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing
 - OWASP Password Storage Cheat Sheet (BCrypt 등 해시 알고리즘이 왜 느리게 설계되는지): https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html
-- `study_2.md` 9장 "의존성 문제 디버깅 방법론" — "증상을 먼저 분류하고 좁은 확인부터" 접근법을 이번 부하 테스트의 "예상 병목 먼저 세우기"에도 동일하게 적용함
+- `study/study_2.md` 9장 "의존성 문제 디버깅 방법론" — "증상을 먼저 분류하고 좁은 확인부터" 접근법을 이번 부하 테스트의 "예상 병목 먼저 세우기"에도 동일하게 적용함
 
 > ⚠️ 위 레퍼런스 링크들은 잘 알려진 안정적인 공식 문서 URL이지만, 이 환경은 외부 인터넷 접속이 막혀 있어 지금 이 시점에 실제로 열어서 재검증하지는 못했습니다. 링크가 바뀌었을 가능성은 낮지만 참고 바랍니다.
 

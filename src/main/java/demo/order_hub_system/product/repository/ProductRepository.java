@@ -28,7 +28,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     boolean existsByName(String name);
 
     /**
-     * 비관적 락(Pessimistic Lock)으로 상품을 조회 (학습/비교용 - study_2.md 2장/8장 참고)
+     * 비관적 락(Pessimistic Lock)으로 상품을 조회 (학습/비교용 - study/study_2.md 2장/8장 참고)
      *
      * @Lock(LockModeType.PESSIMISTIC_WRITE) : 이 쿼리를 실행할 때 SQL을
      *   `SELECT ... FOR UPDATE`로 바꿔서, 조회하는 즉시 그 행에 DB 레벨 잠금을 걺

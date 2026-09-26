@@ -93,33 +93,42 @@
         <form th:action="@{/orders}" method="post" th:object="${orderCreateRequest}">
             <div class="form-group">
                 <label for="productId">상품</label>
+                <!--
+                    [보안] data-price는 화면에 "예상 금액"을 보여주기 위한 참고용 표시일 뿐,
+                    이 값 자체는 서버로 전송/신뢰되지 않는다. 실제 주문 가격은 서버가
+                    OrderService.create()에서 product.getPrice()를 다시 조회해 사용하므로,
+                    사용자가 이 값을 조작해도 실제 결제 금액에는 영향을 줄 수 없다.
+                    (참고: study_4.md "가격 조작(Price Tampering) 취약점")
+                -->
                 <select id="productId" th:field="*{productId}"
                         th:classappend="${#fields.hasErrors('productId')} ? 'is-invalid'">
                     <option value="">상품을 선택하세요</option>
                     <option th:each="p : ${products}"
                             th:value="${p.id}"
-                            th:text="${p.name} + ' (재고 ' + ${p.stockQuantity} + '개)'"
+                            th:data-price="${p.price}"
+                            th:text="${p.name} + ' (재고 ' + ${p.stockQuantity} + '개, ' + ${#numbers.formatDecimal(p.price, 1, 'COMMA', 0, 'POINT')} + '원)'"
                             th:disabled="${p.stockQuantity == 0}"></option>
                 </select>
                 <div th:if="${#fields.hasErrors('productId')}" class="field-error" th:errors="*{productId}"></div>
                 <div th:if="${#lists.isEmpty(products)}" class="field-hint">등록된 상품이 없습니다. 관리자에게 상품 등록을 요청하세요.</div>
             </div>
 
-            <div class="form-row">
-                <div class="form-group">
-                    <label for="quantity">수량</label>
-                    <input type="number" id="quantity" th:field="*{quantity}"
-                           th:classappend="${#fields.hasErrors('quantity')} ? 'is-invalid'"
-                           placeholder="1" min="1">
-                    <div th:if="${#fields.hasErrors('quantity')}" class="field-error" th:errors="*{quantity}"></div>
-                </div>
-                <div class="form-group">
-                    <label for="price">단가 (원)</label>
-                    <input type="number" id="price" th:field="*{price}"
-                           th:classappend="${#fields.hasErrors('price')} ? 'is-invalid'"
-                           placeholder="0" min="1" step="1">
-                    <div th:if="${#fields.hasErrors('price')}" class="field-error" th:errors="*{price}"></div>
-                </div>
+            <div class="form-group">
+                <label for="quantity">수량</label>
+                <input type="number" id="quantity" th:field="*{quantity}"
+                       th:classappend="${#fields.hasErrors('quantity')} ? 'is-invalid'"
+                       placeholder="1" min="1">
+                <div th:if="${#fields.hasErrors('quantity')}" class="field-error" th:errors="*{quantity}"></div>
+            </div>
+
+            <div class="form-group">
+                <label>예상 금액</label>
+                <!--
+                    가격은 더 이상 입력받지 않는다. 여기 표시되는 금액은 위 상품 select의
+                    data-price(서버가 내려준 상품 단가)로 클라이언트에서 계산한 "참고용" 값이며,
+                    실제 주문 가격은 서버가 다시 계산한다.
+                -->
+                <div id="estimatedTotal" class="field-hint">상품과 수량을 선택하세요</div>
             </div>
 
             <div class="form-group">
@@ -137,5 +146,32 @@
         </form>
     </div>
 </main>
+
+<script th:inline="none">
+    // [보안] 이 스크립트는 화면에 "예상 금액"을 보여주기 위한 참고용 계산일 뿐이다.
+    // 서버는 이 값을 전혀 신뢰/사용하지 않고, product.getPrice()로 직접 계산한다.
+    // 즉 이 스크립트를 끄거나 값을 조작해도 실제 주문 금액에는 아무 영향이 없다.
+    (function () {
+        const productSelect = document.getElementById('productId');
+        const quantityInput = document.getElementById('quantity');
+        const estimatedTotal = document.getElementById('estimatedTotal');
+
+        function updateEstimate() {
+            const selected = productSelect.options[productSelect.selectedIndex];
+            const price = selected ? parseFloat(selected.getAttribute('data-price')) : NaN;
+            const quantity = parseInt(quantityInput.value, 10);
+
+            if (!isNaN(price) && !isNaN(quantity) && quantity > 0) {
+                const total = price * quantity;
+                estimatedTotal.textContent = total.toLocaleString('ko-KR') + '원 (참고용 · 실제 금액은 서버가 상품 단가로 다시 계산합니다)';
+            } else {
+                estimatedTotal.textContent = '상품과 수량을 선택하세요';
+            }
+        }
+
+        productSelect.addEventListener('change', updateEstimate);
+        quantityInput.addEventListener('input', updateEstimate);
+    })();
+</script>
 </body>
 </html>

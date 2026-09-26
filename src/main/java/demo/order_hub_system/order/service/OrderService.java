@@ -80,8 +80,17 @@ public class OrderService {
      * 처리 순서:
      *   1. 상품 조회
      *   2. 재고 차감 (ProductService, 부족하면 여기서 예외 발생 → 이후 코드 실행 안 됨)
-     *   3. 주문 엔티티 저장 (상품명은 주문 시점 스냅샷으로 복사)
+     *   3. 주문 엔티티 저장 (상품명/가격은 주문 시점 스냅샷으로 복사)
      *   4. 상태 변경 이력 기록
+     *
+     * [보안] 가격은 반드시 product.getPrice()에서 가져온다 (요청 DTO에서 받지 않음):
+     *   과거에는 OrderCreateRequest.price(클라이언트 입력값)를 그대로 저장했는데,
+     *   이러면 브라우저 폼 대신 curl 등으로 임의의 price를 보내 실제 단가와 무관하게
+     *   원하는 금액으로 주문을 생성할 수 있었다(가격 조작 취약점).
+     *   "얼마인지"는 서버가 가진 Product가 유일한 신뢰 원천(source of truth)이어야
+     *   하므로, 사용자 입력은 "무엇을 얼마나"(productId, quantity)까지만 받고
+     *   가격 자체는 항상 서버에서 다시 조회해 사용한다.
+     *   (자세한 내용: study_4.md "가격 조작(Price Tampering) 취약점" 참고)
      *
      * @return 저장된 Order 엔티티 (id가 채워진 상태)
      */
@@ -101,7 +110,7 @@ public class OrderService {
                 .product(product)
                 .productName(product.getName()) // 주문 시점 상품명 스냅샷
                 .quantity(req.getQuantity())
-                .price(req.getPrice())
+                .price(product.getPrice()) // 주문 시점 상품 단가 스냅샷 (클라이언트 입력 아님)
                 .orderNote(req.getOrderNote())
                 .status(OrderStatus.PENDING)
                 .build();

@@ -1,0 +1,193 @@
+# 📒 Handover — OrderHubSystemDemo 전체 진행 현황 정리
+
+> 새 세션(또는 다른 사람)이 이 프로젝트를 이어받을 때 **이 문서 하나만 읽고 바로 작업을 시작**할 수 있도록,
+> 지금까지의 기능 구현 · 학습 문서(`study/`) · 작업 기록(`process/`) · 남은 과제를 한 곳에 요약한 문서입니다.
+> 자세한 내용은 각 섹션에 적힌 원본 문서를 참고하세요.
+>
+> 작성일: 2026-09-27
+
+---
+
+## 📑 목차
+
+1. [프로젝트 한 줄 요약 & 기술 스택](#1-프로젝트-한-줄-요약--기술-스택)
+2. [실행 방법](#2-실행-방법)
+3. [구현된 기능 타임라인](#3-구현된-기능-타임라인)
+4. [코드 구조](#4-코드-구조)
+5. [학습 문서 요약 (study/)](#5-학습-문서-요약-study)
+6. [작업 기록 요약 (process/, result.md)](#6-작업-기록-요약-process-resultmd)
+7. [테스트 현황](#7-테스트-현황)
+8. [최근 세션 작업 내역 (2026-09-27)](#8-최근-세션-작업-내역-2026-09-27)
+9. [남은 과제 / 알려진 이슈](#9-남은-과제--알려진-이슈)
+10. [작업 규칙 (CLAUDE.md 요약)](#10-작업-규칙-claudemd-요약)
+
+---
+
+## 1. 프로젝트 한 줄 요약 & 기술 스택
+
+**Spring Boot 기반 주문 관리 시스템** — 회원가입/로그인, 상품(재고) 관리, 주문 등록/상태 변경/취소,
+상태 변경 이력(감사 로그)을 제공하는 학습용 웹 애플리케이션.
+기능 구현 자체보다 **"왜 이렇게 설계하는가"를 TDD와 문서로 남기는 것**이 목적.
+
+| 구분 | 내용 |
+|---|---|
+| 언어/프레임워크 | Java 17, Spring Boot 4.1.0 (Spring MVC, Spring Data JPA, Spring Security 6.x) |
+| 화면 | Thymeleaf + `thymeleaf-extras-springsecurity6` (블랙 테마 UI) |
+| DB | MySQL 8 (로컬/도커), **테스트는 H2 인메모리** (`src/test/resources/application.yaml`) |
+| 빌드 | Gradle (`./gradlew`) |
+| 배포 | Docker 멀티스테이지 빌드 + `docker-compose` (app + mysql) |
+| 부하 테스트 | k6 (`loadtest/register_load_test.js`), Python 대체 스크립트 |
+| 포트 | 앱 `8082`, 도커 MySQL 호스트 포트 `3307` |
+
+---
+
+## 2. 실행 방법
+
+```bash
+# 로컬 실행 (MySQL이 localhost:3306에 떠 있어야 함)
+./gradlew bootRun
+
+# 도커 실행 (app + mysql 함께)
+docker compose up --build        # 종료: docker compose down (-v 붙이면 DB 볼륨까지 삭제)
+
+# 테스트 (H2 사용, MySQL 불필요)
+./gradlew test
+```
+
+- 초기 계정 (`DataInitializer`): `admin / admin123` (ADMIN), `user1 / user123` (USER)
+- ⚠️ `ddl-auto: create` → 앱을 재기동하면 DB가 초기화됨
+
+---
+
+## 3. 구현된 기능 타임라인
+
+git 커밋 순서 기준 (오래된 것 → 최신).
+
+| # | 기능 / 변경 | 관련 문서 |
+|---|---|---|
+| 1 | 회원가입/로그인 (Spring Security, BCrypt, CSRF 기본 활성화) | study_1 §9 |
+| 2 | 주문 CRUD + 초기 데이터, 전체 소스 학습용 주석 | study_1 §1~12, `OrderHubSystem.md` |
+| 3 | 주문 상태 변경 이력(감사 로그) — `OrderStatusHistory` | study_1 §13 |
+| 4 | 재고 관리 — `Product` 도메인 추가, 주문 시 재고 차감 / 취소 시 복구 | study_1 §14, study_2 §1~7 |
+| 5 | 낙관적 락 `@Version` + TDD (`@DataJpaTest` 불가 → `@SpringBootTest`+`EntityManager`로 재작성) | study_1 §15, study_2 §8~10 |
+| 6 | 회원가입 20,000건 부하 테스트 (k6) | process_1, `result.md` |
+| 7 | 상태 이력 조회 N+1 해결 (`@EntityGraph`, `JOIN FETCH`) + Hibernate Statistics로 쿼리 수 검증 | study_1 §16, study_2 §11 |
+| 8 | 비관적 락 `findByIdForUpdate` + 진짜 스레드 2개로 대기 시간 검증 | study_1 §17, study_2 §12 |
+| 9 | Docker 로컬 배포 구성 (+ MySQL 8 Public Key Retrieval 에러 수정) | study_3 |
+| 10 | **가격 조작(Price Tampering) 취약점 수정** — DTO에서 `price` 제거, 서버가 `product.getPrice()` 사용 | study_4 |
+| 11 | OrderService 리팩터링 + 중복 취소 버그 수정 (이번 세션) | 8장 참고 |
+
+---
+
+## 4. 코드 구조
+
+```
+src/main/java/demo/order_hub_system/
+├── config/     SecurityConfig, PasswordEncoderConfig(순환참조 회피용 분리), DataInitializer
+├── user/       User(Role: USER/ADMIN), UserService(UserDetailsService 구현), AuthController, DashboardController
+├── product/    Product(@Version, decreaseStock/increaseStock 도메인 메서드), ProductService, ProductRepository(findByIdForUpdate)
+└── order/      Order, OrderStatus, OrderStatusHistory, OrderService, OrderController, dto/(OrderCreateRequest, OrderDetail)
+```
+
+- **의존 방향**: `order → product`, `order → user`, `product → user` (product는 order를 모름 — 단방향)
+- **권한 검사**: 서비스 계층에서 수동 검사 (`isAdmin()`, `validateOrderAccess()`). 화면의 `sec:authorize`는 UX용일 뿐
+- **예외 → 화면**: 서비스가 `IllegalArgumentException`/`IllegalStateException`/`AccessDeniedException`을 던지고,
+  컨트롤러가 catch해서 Flash Attribute(`errorMsg`)로 보여주는 PRG 패턴
+
+---
+
+## 5. 학습 문서 요약 (study/)
+
+| 문서 | 주제 | 핵심 내용 |
+|---|---|---|
+| `study/study_1.md` | **소스코드 문법** (18장) | Java(enum, Optional, Stream, Builder), Lombok, DI, MVC, JPA 매핑, 쿼리 메서드, Bean Validation, 트랜잭션/Dirty Checking, Security, PRG, Thymeleaf, 예외 처리, 감사 로그, 재고 도메인, 낙관적/비관적 락, N+1 코드 |
+| `study/study_2.md` | **설계 방법론** (13장) | Rich vs Anemic Domain Model, Race Condition, 스냅샷/비정규화, 트랜잭션 전파(REQUIRED), 도메인 의존 방향, 권한 검사 위치, 재고 전략(즉시차감/예약/후차감), 락 심화, 의존성 디버깅 방법론(Gradle 오프라인 모드 함정), 영속성 컨텍스트(detach/merge), N+1 전략 비교, 데드락 |
+| `study/study_3.md` | **Docker/배포** (12장) | 컨테이너 vs VM, 이미지 vs 컨테이너, 멀티스테이지 빌드, 레이어 캐싱, compose 서비스명 통신, 12-Factor 환경변수 설정, healthcheck + `service_healthy`, volume, 포트 매핑 |
+| `study/study_4.md` | **보안 — 가격 조작** (11장) | 신뢰 경계(Trust Boundary), OWASP A04 Insecure Design / Parameter Tampering, Mass Assignment와 차이, "검증 강화가 아니라 필드 제거", MockMvc로 HTTP 레벨 공격 재현 테스트 |
+
+### 문서 전반에서 반복되는 핵심 원칙
+
+1. **서버가 유일한 진실** — 가격·권한·재고처럼 서버만 판단해야 하는 값은 클라이언트 입력을 믿지 않는다
+2. **규칙은 데이터 가까이** — 엔티티 혼자 판단 가능한 규칙(재고 음수 불가)은 엔티티 메서드로
+3. **문제는 테스트로 증명** — 락/N+1/보안 모두 RED(문제 재현) → GREEN(수정 후 통과)로 회귀 테스트화
+4. **기본은 LAZY, 필요한 곳만 fetch join** / **충돌 드물면 낙관적 락, 잦으면 비관적 락**
+5. **프레임워크 편의 기능보다 표준 스펙이 오래 산다** (`@DataJpaTest` 대신 JPA `EntityManager`)
+
+---
+
+## 6. 작업 기록 요약 (process/, result.md)
+
+### `process/process_1.md` — 회원가입 20,000건 부하 테스트 설계
+
+- "20,000건 동시" = **총 20,000회를 동시 300개(VU)로 나눠 실행** (k6 `shared-iterations`)
+- CSRF가 켜져 있으므로 매 요청 **GET으로 `_csrf` 토큰+세션 획득 → POST** 2단계 (안 하면 전부 403 → 서버 문제로 오진 위험)
+- 매 요청 고유 username/email 생성, 실패 사유별 분류, smoke 모드(20건) 선행
+- 실행 전 가설: BCrypt 연산 + HikariCP 풀(기본 10) 대기가 1차 병목
+
+### `result.md` — 실행 결과 (#1, 2026-08-30, MacBook Air)
+
+| 총 건수 | VU | 소요 | TPS | 성공/실패 | 병목 |
+|---|---|---|---|---|---|
+| 20,000 | 300 | 252.86초 | ≈ 79건/초 | 20,000 / 0 | **CPU 포화 (BCrypt)** — java 835% CPU, mysqld 5.6% → p95<3s 임계치 위반 |
+
+- 검산: 79 TPS ÷ 8코어 ≈ BCrypt 1건당 약 100ms → 가설과 일치. HikariCP는 주 원인 아님(직접 측정은 안 함)
+- **미실행 후속 실험**: VU 50/100으로 재실행, BCrypt strength 8로 비교, `Threads_connected`로 풀 포화 측정, 재고 동시 갱신 시나리오 부하 테스트
+
+---
+
+## 7. 테스트 현황
+
+| 테스트 | 검증 내용 | 방식 |
+|---|---|---|
+| `ProductTest` | 재고 차감 검증(0 이하 수량, 재고 부족) | 순수 단위 테스트 |
+| `ProductOptimisticLockTest` | 동시 수정 시 `ObjectOptimisticLockingFailureException` | `em.clear()`로 단일 스레드 재현 |
+| `ProductPessimisticLockTest` | 두 번째 트랜잭션이 잠금 해제까지 대기(≥900ms), 최종 재고 5 | 실제 스레드 2개 + 테스트 전용 헬퍼 빈 |
+| `OrderStatusHistoryNPlusOneTest` | 이력 조회 쿼리 수 == 1 | Hibernate Statistics |
+| `OrderPriceTamperingTest` | `price=1`을 끼워 보내도 실제 단가(50,000원) 저장 | MockMvc + Security |
+| `OrderServiceTest` | 주문+이력 함께 조회, 이미 취소된 주문 재취소 거부(재고 이중 복구 방지) | 이번 세션 추가 |
+| `OrderHubSystemApplicationTests` | 컨텍스트 로딩 | H2 |
+
+- 참고: Spring Boot 4.1.0에서는 `@DataJpaTest`/`@AutoConfigureMockMvc`를 쓸 수 없어서,
+  `@SpringBootTest` + `EntityManager` / `MockMvcBuilders.webAppContextSetup().apply(springSecurity())`로 대체함
+
+---
+
+## 8. 최근 세션 작업 내역 (2026-09-27)
+
+브랜치 `claude/order-service-refactor-docs-reorg`에 푸시됨 (**PR 미생성**).
+
+| 커밋 | 내용 |
+|---|---|
+| `6bfb82d` | OrderService 리팩터링: `findOrder`/`validateOrderAccess`/`isAdmin` 헬퍼 추출, `getOrderDetail()`(주문+이력 한 트랜잭션, `OrderDetail` record), 이미 취소된 주문 재취소 시 `IllegalStateException`, 컨트롤러 catch 범위 축소, `OrderServiceTest` 추가 |
+| `9f345bd` | `study_1~4.md` → `study/`, `process_1.md` → `process/` 이동, 코드/문서 내 참조 경로를 `study/study_N.md`로 수정 |
+| `9ef740a` | `CLAUDE.md` 추가 (작업 규칙) |
+
+- ⚠️ 파일 이동(rename)과 `OrderService.java`의 경로 수정 한 줄이 첫 커밋(`6bfb82d`)에 섞여 들어감 — 결과물엔 문제없고 커밋 이력만 덜 깔끔함
+
+---
+
+## 9. 남은 과제 / 알려진 이슈
+
+**작업 관련**
+- [ ] `claude/order-service-refactor-docs-reorg` 브랜치 PR 생성 → main 머지
+- [ ] (선택) 위 커밋 분리 정리 (force push 필요)
+- [ ] 커밋 안 된 로컬 산출물 정리: `tmp/`, `output/`(코드 개념 PDF), `front/`(빈 폴더), `deps.txt`, `MOBILE_TEST.md`(모바일 커밋 테스트용) → `.gitignore` 추가 또는 삭제 여부 결정
+
+**코드 관련**
+- [ ] `OrderPriceTamperingTest`가 `orderRepository.findAll()` + `hasSize(1)`로 검증 — 초기 데이터에 주문이 생기면 깨질 수 있음 → 테스트 사용자 기준 조회로 변경 권장
+- [ ] 낙관적 락 충돌(`ObjectOptimisticLockingFailureException`) 발생 시 재시도/사용자 안내 처리 없음 (study_2 §8-3)
+
+**문서 관련 (내용이 현재 코드와 어긋난 부분)**
+- [ ] `study_1.md` §1-5, §7, §13-3, §13-5 코드 예시가 옛 코드 기준 — `req.getPrice()`, `OrderCreateRequest.price`, `getStatusHistory()`는 현재 제거됨
+- [ ] `study_2.md` §2 "이 프로젝트는 락 처리를 하지 않은 단순 구현" 경고 → 이후 `@Version` 적용됨
+- [ ] 이번 세션의 리팩터링/중복 취소 버그 수정 내용을 study 문서로 정리 (`study/study_20260927.md` 후보)
+
+**부하 테스트 후속 실험** — 6장 "미실행 후속 실험" 참고
+
+---
+
+## 10. 작업 규칙 (CLAUDE.md 요약)
+
+- 코드: 한국어 상세 주석("왜"까지), 버그 수정 시 수정 전/후 + 참고 문서 링크, 회귀 테스트 필수
+- 문서: 개념 정리 → `study/study_yyyymmdd.md`, 작업 과정 → `process/process_yyyymmdd.md` (기존 순번 파일은 유지)
+- Git: `main` 직접 커밋 금지, `claude/<작업>` 브랜치 + PR, 한국어 커밋 메시지, 성격별 커밋 분리, 커밋 전 테스트 실행, 산출물 커밋 금지

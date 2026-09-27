@@ -5,15 +5,11 @@ import demo.order_hub_system.common.exception.ResourceNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.ErrorResponse;
-import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-
-import java.util.List;
 
 /**
  * REST API(@RestController) 전용 공통 예외 처리기 — 예외를 상태 코드 + {code, message}로 한곳에서 변환한다.
@@ -32,30 +28,17 @@ import java.util.List;
  *   그래서 IllegalArgumentException 핸들러(400)가 있어도, 그 하위인 ResourceNotFoundException(404) /
  *   DuplicateResourceException(409)은 각자의 핸들러로 간다.
  *
+ * 아직 없는 처리: Bean Validation 실패(400 VALIDATION_FAILED + fieldErrors)와 깨진 JSON 본문(400)은
+ *   요청 본문을 받는 API가 있어야 검증할 수 있으므로 회원가입 API를 만드는 2-1단계에서 함께 추가한다.
+ *   (테스트할 수 없는 코드를 미리 넣지 않기 위함. 그 전까지 MethodArgumentNotValidException 등은
+ *    아래 ErrorResponse 분기에서 400 BAD_REQUEST로 처리된다)
+ *
  * (명세: result/api-spec.md 3장 / 참고: study/study_20260927_2.md "에러 응답을 어떻게 설계할까")
  */
 @RestControllerAdvice(annotations = org.springframework.web.bind.annotation.RestController.class)
 public class ApiExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
-
-    /** Bean Validation 실패 → 400 + 필드별 오류 (폼 입력칸 옆에 표시하는 용도) */
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ApiErrorResponse> handleValidation(MethodArgumentNotValidException e) {
-        List<ApiErrorResponse.FieldError> fieldErrors = e.getBindingResult().getFieldErrors().stream()
-                .map(fe -> new ApiErrorResponse.FieldError(fe.getField(), fe.getDefaultMessage()))
-                .toList();
-        return respond(ApiErrorCode.VALIDATION_FAILED,
-                new ApiErrorResponse(ApiErrorCode.VALIDATION_FAILED.name(),
-                        ApiErrorCode.VALIDATION_FAILED.getDefaultMessage(), fieldErrors));
-    }
-
-    /** JSON 문법 오류, 타입 불일치(예: 잘못된 enum 값) 등 요청 본문을 읽을 수 없는 경우 → 400 */
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ApiErrorResponse> handleUnreadable(HttpMessageNotReadableException e) {
-        // 파서의 원문 메시지에는 내부 클래스명 등이 섞여 있어 그대로 노출하지 않고 고정 문구를 쓴다
-        return respond(ApiErrorCode.BAD_REQUEST, ApiErrorResponse.of(ApiErrorCode.BAD_REQUEST, "요청 본문을 읽을 수 없습니다"));
-    }
 
     /** 조회 실패 → 404 */
     @ExceptionHandler(ResourceNotFoundException.class)

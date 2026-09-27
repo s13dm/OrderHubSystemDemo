@@ -84,7 +84,8 @@ git 커밋 순서 기준 (오래된 것 → 최신).
 
 ```
 src/main/java/demo/order_hub_system/
-├── config/     SecurityConfig, PasswordEncoderConfig(순환참조 회피용 분리), DataInitializer
+├── common/     api/(ApiErrorCode, ApiErrorResponse, ApiExceptionHandler, ApiFrameworkExceptionResolver, ApiErrorWriter), exception/(ResourceNotFoundException, DuplicateResourceException)
+├── config/     ApiSecurityConfig(/api/** 체인, @Order(1)), ApiSecurityHandlers, SpaCsrfTokenRequestHandler, CsrfCookieFilter, SecurityConfig(화면용, @Order(2)), PasswordEncoderConfig(순환참조 회피용 분리), DataInitializer
 ├── user/       User(Role: USER/ADMIN), UserService(UserDetailsService 구현), AuthController, DashboardController
 ├── product/    Product(@Version, decreaseStock/increaseStock 도메인 메서드), ProductService, ProductRepository(findByIdForUpdate)
 └── order/      Order, OrderStatus, OrderStatusHistory, OrderService, OrderController, dto/(OrderCreateRequest, OrderDetail)
@@ -132,6 +133,7 @@ src/main/java/demo/order_hub_system/
 - `process_20260927.md` : 가격 조작 취약점 수정 과정 (PR #23)
 - `process_20260927_2.md` : HANDOVER 남은 과제를 PR 4개로 나눠 처리한 과정, 낙관적 락 처리 TDD, 의사결정 기록
 - `process_20260927_3.md` : 프론트/백엔드 분리 0단계(API 계약 설계) 진행 과정과 의사결정
+- `process_20260927_4.md` : 프론트/백엔드 분리 1단계(API 기반 장치) — 임시 컨트롤러 테스트 설계, 겪은 문제 3건과 원인
 
 ### `result.md` — 실행 결과 (#1, 2026-08-30, MacBook Air)
 
@@ -155,6 +157,9 @@ src/main/java/demo/order_hub_system/
 | `OrderPriceTamperingTest` | `price=1`을 끼워 보내도 실제 단가(50,000원) 저장 | MockMvc + Security |
 | `OrderServiceTest` | 주문+이력 함께 조회, 이미 취소된 주문 재취소 거부(재고 이중 복구 방지) | Mockito 단위 테스트 |
 | `OrderOptimisticLockHandlingTest` | 낙관적 락 충돌 예외 시 3개 엔드포인트가 500 대신 안내 메시지 전달 (PR #27) | MockMvc + `@MockitoBean OrderService` |
+| `ApiExceptionHandlerTest` | 예외별 상태 코드/`code`/`message`, `fieldErrors`, 405, 500 내부 정보 비노출 | MockMvc + 테스트 전용 `ApiTestController` |
+| `ApiSecurityTest` | `/api/**` 401 JSON, CSRF 쿠키 발급(401에도), CSRF 누락/불일치 403, 기존 화면 리다이렉트 회귀 | MockMvc + Security |
+| `ServiceExceptionTypeTest` | 서비스가 `ResourceNotFoundException`/`DuplicateResourceException`을 던짐, `IllegalArgumentException` 하위 호환 | `@SpringBootTest` |
 | `OrderHubSystemApplicationTests` | 컨텍스트 로딩 | H2 |
 
 - 참고: Spring Boot 4.1.0에서는 `@DataJpaTest`/`@AutoConfigureMockMvc`를 쓸 수 없어서,
@@ -200,8 +205,9 @@ src/main/java/demo/order_hub_system/
 **다음 큰 작업 (구상)**
 - [ ] 프론트/백엔드 분리: 백엔드 `/api/**` REST API화 + `front/`에 React(Vite, TS), 세션 인증 유지 — 결정 사항과 단계별 계획은 `result/idea.md` 참고
   - [x] 0단계 API 계약 설계: `result/api-spec.md`(명세 초안 v0.1), `study/study_20260927_2.md`, `process/process_20260927_3.md` (PR 리뷰/머지 필요)
-  - [ ] 1단계 백엔드 기반 (`claude/api-foundation`): `@RestControllerAdvice`, Security JSON 응답(401/403), CSRF 쿠키, 세분화 예외
-  - [ ] 2~6단계: 도메인별 API 전환 → React 골격 → 화면 → 배포 통합 → Thymeleaf 제거
+  - [x] 1단계 백엔드 기반 (`claude/api-foundation`): 세분화 예외, `@RestControllerAdvice` + 프레임워크 예외 리졸버, `/api/**` Security 체인(401/403 JSON), CSRF 쿠키 — `process/process_20260927_4.md` (PR 리뷰/머지 필요)
+  - [ ] 2-1단계 인증 API (`claude/api-auth`): 로그인/로그아웃/회원가입/`me` + **로그인 시 세션 ID 갱신 테스트**
+  - [ ] 2-2~6단계: 상품/주문/대시보드 API → React 골격 → 화면 → 배포 통합 → Thymeleaf 제거
 
 **부하 테스트 후속 실험** — 6장 "미실행 후속 실험" 참고
 

@@ -4,7 +4,7 @@
 > 구현 전에 이 문서를 먼저 합의하고, 구현하면서 달라지는 부분은 이 문서를 먼저 고칩니다.
 > 개념 배경: `study/study_20260927_2.md`
 >
-> 작성일: 2026-09-27 · 상태: **초안 (구현 전)**
+> 작성일: 2026-09-27 · 상태: **초안 v0.1** — 1단계(공통 예외 처리 · Security JSON · CSRF 쿠키)는 구현 완료, 엔드포인트는 2단계에서 구현
 
 ---
 
@@ -61,7 +61,8 @@
 ```
 
 - `fetch`는 **`credentials: 'include'`**(같은 origin이면 `same-origin`) 로 쿠키를 보낸다.
-- 로그인 성공 시 **세션 ID를 새로 발급**해야 한다 (세션 고정 공격 방어) — 1단계에서 테스트로 확인.
+- 로그인 성공 시 **세션 ID를 새로 발급**해야 한다 (세션 고정 공격 방어) — 로그인 API를 만드는 2-1단계에서 테스트로 확인.
+- ✅ 1단계에서 확인됨: 비로그인 401 응답에도 `XSRF-TOKEN` 쿠키가 실려 내려간다 (`GET /api/auth/me`만으로 쿠키 확보 가능).
 - CSRF 토큰이 없거나 틀리면 **403** (`code: CSRF_INVALID`).
 
 ---
@@ -96,6 +97,7 @@
 | 409 | `DUPLICATE` | 아이디/이메일/상품명 중복 | (신규) `DuplicateResourceException` |
 | 409 | `INVALID_STATE` | 재고 부족, 이미 취소된 주문, 완료된 주문 취소 불가 | `IllegalStateException` |
 | 409 | `CONCURRENT_MODIFICATION` | 낙관적 락 충돌 — "다른 사용자가 동시에 처리했습니다. 다시 시도해 주세요" | `ObjectOptimisticLockingFailureException` |
+| 404/405/415 | `NOT_FOUND` / `METHOD_NOT_ALLOWED` / `UNSUPPORTED_MEDIA_TYPE` | 존재하지 않는 경로, 허용되지 않는 메서드, 지원하지 않는 Content-Type | Spring MVC `ErrorResponse` 예외 (`ApiFrameworkExceptionResolver`) |
 | 500 | `INTERNAL_ERROR` | 그 외 예상치 못한 오류 (상세 내용은 서버 로그에만, 응답엔 일반 문구) | `Exception` |
 
 > 💡 409는 "요청 자체는 올바르지만 **현재 리소스 상태와 충돌**"이라는 의미라 재고 부족/중복 취소/동시 수정에 잘 맞는다.
@@ -287,8 +289,8 @@
 
 ## 7. 백엔드 구현 메모
 
-1. **예외 → 상태 코드는 `@RestControllerAdvice` 한 곳에서.** 지금 컨트롤러마다 있는 `try-catch`(낙관적 락 catch 3곳 포함)를 대체한다.
-2. **세분화된 예외를 추가하되 기존 예외를 상속**한다:
+1. **[구현됨 · 1단계]** **예외 → 상태 코드는 `@RestControllerAdvice` 한 곳에서.** 지금 컨트롤러마다 있는 `try-catch`(낙관적 락 catch 3곳 포함)를 대체한다.
+2. **[구현됨 · 1단계]** **세분화된 예외를 추가하되 기존 예외를 상속**한다:
    ```java
    public class ResourceNotFoundException extends IllegalArgumentException { ... }   // → 404
    public class DuplicateResourceException extends IllegalArgumentException { ... }  // → 409
@@ -297,8 +299,8 @@
    - `IllegalArgumentException`을 **상속**하면 기존 서비스 테스트(`assertThrows(IllegalArgumentException.class, …)`)가 그대로 통과한다. 핸들러는 구체 예외를 먼저 매핑한다.
 3. **DTO 변환 위치**: `spring.jpa.open-in-view`가 기본값(true)이라 컨트롤러에서 LAZY 연관(`order.getUser()`)에 접근해도 동작은 하지만, 계층이 새는 구조다.
    → **서비스의 `@Transactional(readOnly = true)` 안에서 응답 DTO로 변환**하거나 fetch join을 쓰는 방향을 우선 검토한다. (목록에서 `username`을 뽑을 때 N+1 주의 — `study/study_2.md` N+1 참고)
-4. **`/api/**`와 기존 화면의 Security 동작 분리**: `/api/**`는 401/403 JSON, 기존 `/auth/**`·화면은 리다이렉트를 유지 (병행 기간). `SecurityFilterChain`을 경로별로 두 개로 나누는 방안 검토.
-5. **CSRF**: `CookieCsrfTokenRepository.withHttpOnlyFalse()` + SPA용 토큰 핸들러. Spring Security 6+의 지연 로딩 때문에 첫 GET에서 쿠키가 실제로 내려가는지 테스트로 확인.
+4. **[구현됨 · 1단계]** **`/api/**`와 기존 화면의 Security 동작 분리**: `/api/**`는 401/403 JSON, 기존 `/auth/**`·화면은 리다이렉트를 유지 (병행 기간). `SecurityFilterChain`을 경로별로 두 개로 나누는 방안 검토.
+5. **[구현됨 · 1단계]** **CSRF**: `CookieCsrfTokenRepository.withHttpOnlyFalse()` + SPA용 토큰 핸들러. Spring Security 6+의 지연 로딩 때문에 첫 GET에서 쿠키가 실제로 내려가는지 테스트로 확인.
 6. **낙관적 락**: 자동 재시도는 하지 않고 409 `CONCURRENT_MODIFICATION`으로만 알린다 (`study/study_20260927.md` §4).
 
 ---

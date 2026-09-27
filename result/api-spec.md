@@ -4,7 +4,7 @@
 > 구현 전에 이 문서를 먼저 합의하고, 구현하면서 달라지는 부분은 이 문서를 먼저 고칩니다.
 > 개념 배경: `study/study_20260927_2.md`
 >
-> 작성일: 2026-09-27 · 상태: **초안 v0.1** — 1단계(공통 예외 처리 · Security JSON · CSRF 쿠키)는 구현 완료, `GET /api/auth/me`만 구현됨, 나머지 엔드포인트는 2단계에서 구현
+> 작성일: 2026-09-27 · 상태: **초안 v0.1** — 1단계(공통 예외 처리 · Security JSON · CSRF 쿠키)는 구현 완료, 인증 API(`me`/`register`/`login`/`logout`)는 구현됨(2-1단계), 나머지 엔드포인트는 2단계에서 구현
 
 ---
 
@@ -61,7 +61,8 @@
 ```
 
 - `fetch`는 **`credentials: 'include'`**(같은 origin이면 `same-origin`) 로 쿠키를 보낸다.
-- 로그인 성공 시 **세션 ID를 새로 발급**해야 한다 (세션 고정 공격 방어) — 로그인 API를 만드는 2-1단계에서 테스트로 확인.
+- ✅ 로그인 성공 시 **세션 ID와 CSRF 토큰을 새로 발급**한다 (세션 고정 공격 방어) — 2-1단계에서 구현, 테스트로 확인 (`study/study_20260927_3.md`).
+- 로그인/회원가입/로그아웃도 **CSRF 검사 대상**이다 (토큰 없으면 403 `CSRF_INVALID`). 프론트는 앱 시작 시 `GET /api/auth/me`로 쿠키를 먼저 확보한다.
 - ✅ 1단계에서 확인됨: 비로그인 401 응답에도 `XSRF-TOKEN` 쿠키가 실려 내려간다 (`GET /api/auth/me`만으로 쿠키 확보 가능).
 - CSRF 토큰이 없거나 틀리면 **403** (`code: CSRF_INVALID`).
 
@@ -90,7 +91,7 @@
 | 400 | `VALIDATION_FAILED` | Bean Validation 실패 (빈 값, 길이, 최솟값 등) | `MethodArgumentNotValidException` |
 | 400 | `BAD_REQUEST` | 비밀번호 불일치, JSON 파싱 실패, 잘못된 enum 값 등 | `IllegalArgumentException`, `HttpMessageNotReadableException` |
 | 401 | `UNAUTHENTICATED` | 로그인하지 않았거나 세션 만료 | Security `AuthenticationEntryPoint` |
-| 401 | `INVALID_CREDENTIALS` | 로그인 시 아이디/비밀번호 불일치 | 로그인 실패 핸들러 |
+| 401 | `INVALID_CREDENTIALS` | 로그인 시 아이디/비밀번호 불일치 (없는 아이디도 같은 응답) | `AuthenticationException` (`ApiExceptionHandler`) |
 | 403 | `FORBIDDEN` | 권한 없음 (타인 주문 접근, 관리자 전용 기능) | `AccessDeniedException` |
 | 403 | `CSRF_INVALID` | CSRF 토큰 누락/불일치 | Security `AccessDeniedHandler` (`CsrfException`) |
 | 404 | `NOT_FOUND` | 주문/상품/사용자를 찾을 수 없음 | (신규) `ResourceNotFoundException` |
@@ -110,7 +111,8 @@
 | 엔드포인트 | 비로그인 | USER | ADMIN | 근거 (현재 코드) |
 |---|---|---|---|---|
 | `POST /api/auth/login`, `POST /api/auth/register` | ✅ | ✅ | ✅ | `SecurityConfig` `/auth/**` permitAll |
-| `GET /api/auth/me`, `POST /api/auth/logout` | 401 | ✅ | ✅ | 인증 필요 |
+| `GET /api/auth/me` | 401 | ✅ | ✅ | 인증 필요 |
+| `POST /api/auth/logout` | 204 (멱등) | ✅ | ✅ | `LogoutFilter`가 인가 검사보다 먼저 동작 — 이미 로그아웃된 상태여도 204 |
 | `GET /api/products` | 401 | ✅ | ✅ | 로그인한 모든 사용자가 재고 열람 |
 | `POST /api/products` | 401 | **403** | ✅ | `ProductService.create()` 관리자 검사 |
 | `GET /api/orders` | 401 | 본인 주문만 | 전체 | `getOrdersForUser()` |
@@ -128,23 +130,27 @@
 
 ### 5-1. 인증
 
-#### `POST /api/auth/login`
+#### `POST /api/auth/login` ✅ 구현됨 (2-1단계)
 ```json
 // 요청
 { "username": "user1", "password": "user123" }
 ```
-- 200 → `UserResponse` (세션 쿠키 발급)
-- 401 `INVALID_CREDENTIALS`: "아이디 또는 비밀번호가 올바르지 않습니다"
+- 200 → `UserResponse` (세션 쿠키 발급, **세션 ID·CSRF 토큰 재발급**)
+- 400 `VALIDATION_FAILED`: 빈 아이디/비밀번호 (비밀번호 **길이 규칙은 검사하지 않음** — 정보 노출 방지)
+- 401 `INVALID_CREDENTIALS`: "아이디 또는 비밀번호가 올바르지 않습니다" — 없는 아이디와 틀린 비밀번호는 **똑같은 응답**(사용자 열거 방지)
+- 403 `CSRF_INVALID`: CSRF 토큰 누락/불일치
 
-#### `POST /api/auth/logout`
-- 204 (본문 없음, 세션 무효화)
+#### `POST /api/auth/logout` ✅ 구현됨 (2-1단계)
+- 204 (본문 없음, 세션 무효화). 이미 로그아웃된 상태에서 호출해도 204 (멱등)
+- 403 `CSRF_INVALID`: CSRF 토큰 누락/불일치
+- 컨트롤러 없이 Security의 `logout` 설정이 처리
 
-#### `POST /api/auth/register`
+#### `POST /api/auth/register` ✅ 구현됨 (2-1단계)
 ```json
 // 요청 (RegisterRequest와 동일한 검증)
 { "username": "newuser", "password": "secret1", "confirmPassword": "secret1", "email": "new@test.com" }
 ```
-- 201 → `UserResponse` (자동 로그인은 하지 않음 — 현재 동작과 동일)
+- 201 → `UserResponse` (자동 로그인은 하지 않음 — 현재 동작과 동일). **요청의 `role`은 받지 않고 항상 `USER`** (`role`을 끼워 보내도 무시)
 - 400 `VALIDATION_FAILED`: username 3~50자, password 6자 이상, email 형식, 빈 값 불가
 - 400 `BAD_REQUEST`: "비밀번호가 일치하지 않습니다"
 - 409 `DUPLICATE`: "이미 사용 중인 아이디입니다" / "이미 사용 중인 이메일입니다"
@@ -289,7 +295,7 @@
 
 ## 7. 백엔드 구현 메모
 
-1. **[구현됨 · 1단계, 검증 실패/깨진 JSON 400은 2-1단계]** **예외 → 상태 코드는 `@RestControllerAdvice` 한 곳에서.** 지금 컨트롤러마다 있는 `try-catch`(낙관적 락 catch 3곳 포함)를 대체한다.
+1. **[구현됨 · 1단계, 검증 실패/깨진 JSON 400은 2-1단계에서 추가]** **예외 → 상태 코드는 `@RestControllerAdvice` 한 곳에서.** 지금 컨트롤러마다 있는 `try-catch`(낙관적 락 catch 3곳 포함)를 대체한다.
 2. **[구현됨 · 1단계]** **세분화된 예외를 추가하되 기존 예외를 상속**한다:
    ```java
    public class ResourceNotFoundException extends IllegalArgumentException { ... }   // → 404

@@ -73,6 +73,7 @@ class OrderPriceTamperingTest {
     private OrderRepository orderRepository;
 
     private MockMvc mockMvc;
+    private User user;
     private Product product;
 
     @BeforeEach
@@ -81,7 +82,8 @@ class OrderPriceTamperingTest {
                 .apply(springSecurity())
                 .build();
 
-        userRepository.save(User.builder()
+        // 저장된 User를 필드로 보관 → 검증 단계에서 "이 테스트 사용자의 주문"만 조회하기 위함
+        user = userRepository.save(User.builder()
                 .username(USERNAME).password("x").email("price_tamper_tester@test.com")
                 .role(User.Role.USER).build());
 
@@ -105,7 +107,12 @@ class OrderPriceTamperingTest {
                 .andExpect(redirectedUrl("/orders"));
 
         // then: 저장된 주문의 가격은 조작값(1원)이 아니라 상품의 실제 단가(50000원)여야 한다
-        List<Order> orders = orderRepository.findAll();
+        // 수정 전: orderRepository.findAll() + hasSize(1)로 전체 주문 수를 검증했다.
+        //   → DataInitializer 등이 초기 주문 데이터를 만들면 hasSize(1)이 깨진다
+        //     (가격 로직과 무관한 이유로 테스트가 실패하는 취약한 테스트).
+        // 수정 후: 이 테스트가 만든 사용자의 주문만 조회한다. 다른 데이터가 늘어나도 영향받지 않고,
+        //   "내 요청으로 주문이 정확히 1건 생겼는가"라는 원래 의도만 검증한다.
+        List<Order> orders = orderRepository.findByUserOrderByCreatedAtDesc(user);
         assertThat(orders).hasSize(1);
 
         Order saved = orders.get(0);

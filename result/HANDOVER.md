@@ -91,6 +91,13 @@ src/main/java/demo/order_hub_system/
 ├── user/       User(Role: USER/ADMIN), UserService(UserDetailsService 구현), AuthController, DashboardController, AuthApiController(/api/auth/** REST), DashboardApiController(/api/dashboard REST), dto/(RegisterRequest, LoginRequest, UserResponse, DashboardResponse)
 ├── product/    Product(@Version, decreaseStock/increaseStock 도메인 메서드), ProductService, ProductRepository(findByIdForUpdate), ProductApiController(/api/products REST), dto/(ProductCreateRequest, ProductResponse)
 └── order/      Order, OrderStatus, OrderStatusHistory, OrderService, OrderController, OrderApiController(/api/orders REST), dto/(OrderCreateRequest, OrderDetail, OrderResponse, OrderDetailResponse, OrderStatusChangeRequest)
+
+front/src/                         # React 프론트 (3단계, Vite + TypeScript)
+├── api/         client.ts(fetch 래퍼: 쿠키/CSRF/에러/401), auth.ts, dashboard.ts, types.ts
+├── context/     AuthContext.tsx (TanStack Query로 /api/auth/me 조회, 로그인/로그아웃 mutation)
+├── pages/       LoginPage(실동작), HomePage(실동작, 대시보드 표시), PlaceholderPage(4단계 예정)
+├── RequireAuth.tsx, App.tsx, main.tsx
+└── styles/      index.css (검정 테마 기반 최소 스타일)
 ```
 
 - **의존 방향**: `order → product`, `order → user`, `product → user` (product는 order를 모름 — 단방향)
@@ -108,6 +115,7 @@ src/main/java/demo/order_hub_system/
 | `study/study_2.md` | **설계 방법론** (13장) | Rich vs Anemic Domain Model, Race Condition, 스냅샷/비정규화, 트랜잭션 전파(REQUIRED), 도메인 의존 방향, 권한 검사 위치, 재고 전략(즉시차감/예약/후차감), 락 심화, 의존성 디버깅 방법론(Gradle 오프라인 모드 함정), 영속성 컨텍스트(detach/merge), N+1 전략 비교, 데드락 |
 | `study/study_3.md` | **Docker/배포** (12장) | 컨테이너 vs VM, 이미지 vs 컨테이너, 멀티스테이지 빌드, 레이어 캐싱, compose 서비스명 통신, 12-Factor 환경변수 설정, healthcheck + `service_healthy`, volume, 포트 매핑 |
 | `study/study_20260927.md` | **리팩터링 · 중복 취소 버그 · 낙관적 락 충돌 처리** (7장) | 조회 묶기(`getOrderDetail`), 멱등하지 않은 상태 전이 버그, 안내/자동 재시도/비관적 락 비교와 안내 선택 이유, 예외를 컨트롤러에서 잡는 이유, `@MockitoBean` 테스트 |
+| `study/study_20260927_7.md` | **React 프론트 골격 · fetch 래퍼로 세션/CSRF 재구현 · 취약점 수용 기준** (10장) | 브라우저 쪽 CSRF 구현, 401을 정상 상태로 다루기, client.ts와 라우터 분리, jsdom 테스트+변이 확인, 프록시 실증, npm audit 판단 기준 |
 | `study/study_20260927_6.md` | **대시보드 API · 권한 검사가 없는 API 판단 기준 · 2단계 마무리** (7장) | 접근 차단 vs 표시 범위만 다름, Map을 그대로 응답에 담아도 되는 경우, role을 세션에서 꺼내는 이유(검사 vs 표시), 2단계 전체에서 반복된 패턴 |
 | `study/study_20260927_5.md` | **주문 API · N+1 발견/해결/변이 확인 · 상세 응답 설계** (10장) | 스냅샷 필드 재사용, FK id는 공짜라는 사실, N+1 발견→해결→변이 확인, record 상속 불가와 평평한 구조, enum 역직렬화 실패가 400이 되는 경로, 중복 테스트를 넣지 않는 기준 |
 | `study/study_20260927_4.md` | **상품 API · 응답 DTO 매핑 · 권한 검사 위치 · 데이터가 섞인 테스트** (8장) | 노출/비노출 필드 기준, 서비스 vs URL 권한 검사, 201과 Location 생략 이유, id/version 끼워넣기 무시, 위치 기반 테스트 검증의 함정 |
@@ -139,6 +147,7 @@ src/main/java/demo/order_hub_system/
 - `process_20260927.md` : 가격 조작 취약점 수정 과정 (PR #23)
 - `process_20260927_2.md` : HANDOVER 남은 과제를 PR 4개로 나눠 처리한 과정, 낙관적 락 처리 TDD, 의사결정 기록
 - `process_20260927_3.md` : 프론트/백엔드 분리 0단계(API 계약 설계) 진행 과정과 의사결정
+- `process_20260927_9.md` : 프론트/백엔드 분리 3단계(React 프론트 골격) — fetch 래퍼 설계, npm audit 대응, 실제 백엔드 연동 검증
 - `process_20260927_8.md` : 프론트/백엔드 분리 2-4단계(대시보드 API) — 2단계 전체 요약과 반복된 패턴
 - `process_20260927_7.md` : 프론트/백엔드 분리 2-3단계(주문 API) — N+1 발견·해결·변이 확인, 테스트 스크립트가 조용히 실패했던 사례
 - `process_20260927_6.md` : 프론트/백엔드 분리 2-2단계(상품 API) — 서비스 권한 검사 유지 증명, 테스트 정렬 가정 오류와 수정
@@ -179,6 +188,12 @@ src/main/java/demo/order_hub_system/
 
 - 참고: Spring Boot 4.1.0에서는 `@DataJpaTest`/`@AutoConfigureMockMvc`를 쓸 수 없어서,
   `@SpringBootTest` + `EntityManager` / `MockMvcBuilders.webAppContextSetup().apply(springSecurity())`로 대체함
+
+**프론트(`front/`) 테스트** — `npm test` (Vitest)
+
+| 테스트 | 검증 내용 | 방식 |
+|---|---|---|
+| `src/api/client.test.ts` | CSRF 헤더 자동 첨부(POST)/미첨부(GET), 에러 응답→`ApiError` 변환(`fieldErrors` 포함), 401 콜백 호출, 204 안전 처리 | jsdom + `fetch` mock, CSRF 첨부 코드 제거 시 실패하는 변이 확인 완료 |
 
 ---
 
@@ -221,7 +236,22 @@ src/main/java/demo/order_hub_system/
 | #35 | `claude/api-orders` | **2-3단계** 주문 API — 목록/생성/상세/상태변경/취소, `@EntityGraph`로 관리자 목록 N+1 해결(변이 확인) |
 | #36 | `claude/api-dashboard` | **2-4단계** 대시보드 API — `GET /api/dashboard`. **2단계(도메인별 API 전환) 전체 완료** |
 
-- ⚠️ **PR #33부터는 사용자가 GitHub에서 직접 머지함** — `CLAUDE.md` Git 규칙이 "PR로 머지한다" → "PR을 생성한다(직접 메인 브랜치 머지 금지)"로 바뀌어, 이후 세션은 PR 생성까지만 하고 머지는 하지 않는다.
+- ⚠️ **머지 정책 변경**: `CLAUDE.md` Git 규칙이 "PR로 머지한다" → "PR을 생성한다(직접 메인 브랜치 머지 금지)"로 바뀌었다. #29~#35는 세션이 `gh pr merge`로 직접 머지했고, #36 PR을 만든 직후 사용자가 이 규칙을 명시적으로 확인해 줬다(#36은 세션이 머지하지 않았고, 확인 시점엔 이미 머지되어 있었다). **#37부터는 PR 생성까지만 하고 머지는 하지 않는다.**
+
+| PR | 브랜치 | 내용 |
+|---|---|---|
+| #37 | `claude/handover-update-2` | HANDOVER: 프론트 분리 0~2단계(PR #29~36) 반영, 머지 정책 변경 기록 |
+
+**4단계 — 프론트/백엔드 분리 3단계: React 프론트 골격 (PR 생성 예정, 머지는 사용자가 진행)**
+
+| 내용 |
+|---|
+| `front/`에 Vite + React + TypeScript 프로젝트 생성. `/api` 프록시(→ `localhost:8082`), fetch 래퍼(`src/api/client.ts` — 쿠키 전송, CSRF 헤더 자동 첨부, 에러 변환, 401 공통 처리), `AuthContext`(TanStack Query로 `/api/auth/me` 조회), `RequireAuth` 가드, 실제 동작하는 로그인 화면 + 대시보드 데이터를 보여주는 홈 화면, 주문/상품은 4단계용 placeholder |
+| 단위 테스트 6건(`client.test.ts`) + 변이 확인(CSRF 헤더 첨부 코드를 빼면 실패하는지 확인) |
+| `npm audit` 대응: `react-router-dom` v6→v7 업그레이드(CVE 해소), `vite`/`vitest`/`esbuild`의 개발 서버 전용 취약점은 근거를 남기고 수용 |
+| Docker로 백엔드를 최신 코드로 재빌드해 Vite 프록시 경유 로그인→대시보드 조회→로그아웃 전체 흐름을 curl로 실제 검증 |
+
+상세: `process/process_20260927_9.md`, 개념: `study/study_20260927_7.md`
 
 ---
 
@@ -242,7 +272,7 @@ src/main/java/demo/order_hub_system/
   - [x] 2-2단계 상품 API (PR #34): `GET/POST /api/products`, `ProductResponse`, ADMIN 전용 등록(서비스 권한 검사 유지, 변이 확인) — `process/process_20260927_6.md`, `study/study_20260927_4.md`
   - [x] 2-3단계 주문 API (PR #35): 응답 DTO 2종, `@EntityGraph`로 N+1 해결(변이 확인), 상태 변경 `PATCH`/취소 `POST` — `process/process_20260927_7.md`, `study/study_20260927_5.md`
   - [x] 2-4단계 대시보드 API (PR #36): `GET /api/dashboard`, 403 없는 설계, role은 세션에서 추출 — `process/process_20260927_8.md`, `study/study_20260927_6.md`. **2단계(도메인별 API 전환) 전체 완료, 0~2단계 모두 main 머지 완료**
-  - [ ] 3단계 React 프론트 골격 (`claude/front-scaffold`): Vite+TS, `/api` 프록시, fetch 래퍼(CSRF 헤더 자동 첨부, 401 시 로그인 화면 이동)
+  - [x] 3단계 React 프론트 골격 (`claude/front-scaffold`): Vite+TS, `/api` 프록시, fetch 래퍼(CSRF 헤더 자동 첨부, 401 처리), `AuthContext`/`RequireAuth`, 실동작 로그인+홈 화면 — `process/process_20260927_9.md`, `study/study_20260927_7.md` (PR 리뷰/머지 필요 — 사용자가 직접 머지)
   - [ ] 4단계: 화면 구현 (로그인/회원가입 → 주문 목록 → 생성 → 상세/취소 → 상품 → 대시보드)
   - [ ] 5단계: 배포 통합 (`front/Dockerfile`, `docker-compose`에 nginx 프록시 추가)
   - [ ] 6단계: 기존 Thymeleaf 컨트롤러/템플릿 제거 (전환 완료 확인 후)

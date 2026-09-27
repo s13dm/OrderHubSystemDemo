@@ -4,7 +4,7 @@
 > 지금의 Thymeleaf 서버 렌더링 구조에서 **백엔드는 REST API로만 남기고, 화면은 `front/`의 React로 분리**하기 위한
 > 아이디어 · 선택지 비교 · 확정된 결정 · 단계별 계획을 정리한 문서입니다.
 > (아직 구현 전 — 구상 단계. 진행하면서 이 문서와 `result/HANDOVER.md`를 갱신한다.)
-> 진행 상황: **0단계(API 계약 설계), 1단계(백엔드 기반), 2-1단계(인증 API) 완료**, 다음은 3단계(React 프론트 골격).
+> 진행 상황: **0단계(API 계약 설계) ~ 3단계(React 프론트 골격) 완료**, 다음은 4단계(화면 구현).
 
 ---
 
@@ -122,6 +122,7 @@
 - 서비스 계층은 재사용, 컨트롤러 + DTO만 신규
 
 ### 3단계. 프론트 골격 — `claude/front-scaffold`
+- ✅ **완료** — 기록: `process/process_20260927_9.md`, 개념: `study/study_20260927_7.md`
 - Vite + React + TypeScript, `/api` 프록시
 - fetch 래퍼: 쿠키 포함, `X-XSRF-TOKEN` 자동 첨부, 401이면 로그인 화면으로 이동
 - React Router(라우팅), TanStack Query(서버 상태) 권장

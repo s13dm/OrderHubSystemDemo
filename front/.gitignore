@@ -4,3 +4,7 @@ dist-ssr/
 *.local
 .env
 .env.local
+*.tsbuildinfo
+# `tsc -b` 산출물 (tsconfig.node.json에 noEmit이 없어 vite.config.ts를 컴파일한 결과가 여기 생긴다)
+vite.config.js
+vite.config.d.ts

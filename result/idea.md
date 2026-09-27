@@ -4,7 +4,7 @@
 > 지금의 Thymeleaf 서버 렌더링 구조에서 **백엔드는 REST API로만 남기고, 화면은 `front/`의 React로 분리**하기 위한
 > 아이디어 · 선택지 비교 · 확정된 결정 · 단계별 계획을 정리한 문서입니다.
 > (아직 구현 전 — 구상 단계. 진행하면서 이 문서와 `result/HANDOVER.md`를 갱신한다.)
-> 진행 상황: **0단계(API 계약 설계), 1단계(백엔드 기반), 2-1단계(인증 API) 완료**, 다음은 2-4단계(대시보드 API).
+> 진행 상황: **0단계(API 계약 설계), 1단계(백엔드 기반), 2-1단계(인증 API) 완료**, 다음은 3단계(React 프론트 골격).
 
 ---
 
@@ -117,7 +117,7 @@
 - 2-1 `claude/api-auth`: 로그인/로그아웃/회원가입/`me` ✅ **완료** — 기록: `process/process_20260927_5.md`, 개념: `study/study_20260927_3.md`
 - 2-2 `claude/api-products`: 상품 목록/생성 ✅ **완료** — 기록: `process/process_20260927_6.md`, 개념: `study/study_20260927_4.md`
 - 2-3 `claude/api-orders`: 주문 CRUD, 상태 변경, 취소, 이력 포함 상세 ✅ **완료** — 기록: `process/process_20260927_7.md`, 개념: `study/study_20260927_5.md`
-- 2-4 `claude/api-dashboard`: 통계
+- 2-4 `claude/api-dashboard`: 통계 ✅ **완료** — 기록: `process/process_20260927_8.md`, 개념: `study/study_20260927_6.md`. **2단계(도메인별 API 전환) 전체 완료**
 - 각 PR: Red → Green MockMvc JSON 테스트. **기존 가격 조작 / 중복 취소 / 낙관적 락 시나리오가 API에서도 유지되는지 회귀 확인**
 - 서비스 계층은 재사용, 컨트롤러 + DTO만 신규
 

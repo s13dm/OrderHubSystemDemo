@@ -65,11 +65,13 @@ public class UserService implements UserDetailsService {
      *   - 중간에 예외 발생 시 모든 변경사항 롤백
      *   - 정상 완료 시 커밋
      *
-     * @param request 회원가입 폼에서 받은 데이터
-     * @throws IllegalArgumentException 중복 아이디/이메일 또는 비밀번호 불일치
+     * @param request 회원가입 폼/API에서 받은 데이터
+     * @return 저장된 User (API가 201 응답 본문을 만들 때 사용. 반환값을 무시하는 기존 호출(화면용 컨트롤러)은 그대로 동작한다)
+     * @throws DuplicateResourceException 중복 아이디/이메일
+     * @throws IllegalArgumentException   비밀번호 불일치
      */
     @Transactional
-    public void register(RegisterRequest request) {
+    public User register(RegisterRequest request) {
         // 아이디 중복 검사
         if (userRepository.existsByUsername(request.getUsername())) {
             // 수정 전: IllegalArgumentException(400) → 수정 후: DuplicateResourceException(409, 현재 데이터와 충돌). (참고: study/study_20260927_2.md "에러 응답을 어떻게 설계할까")
@@ -93,7 +95,7 @@ public class UserService implements UserDetailsService {
                 .build();
 
         // DB에 저장 (JPA가 INSERT 쿼리 실행)
-        userRepository.save(user);
+        return userRepository.save(user); // 수정 전: void(반환 없음) → API 응답에 쓰려고 저장된 엔티티를 반환
     }
 
     /**

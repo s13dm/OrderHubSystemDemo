@@ -87,7 +87,7 @@ src/main/java/demo/order_hub_system/
 ├── common/     api/(ApiErrorCode, ApiErrorResponse, ApiExceptionHandler, ApiFrameworkExceptionResolver, ApiErrorWriter), exception/(ResourceNotFoundException, DuplicateResourceException)
 ├── config/     ApiSecurityConfig(/api/** 체인, @Order(1)), ApiSecurityHandlers, SpaCsrfTokenRequestHandler, CsrfCookieFilter (+ AuthenticationManager/세션 보호 전략/로그아웃 설정), SecurityConfig(화면용, @Order(2)), PasswordEncoderConfig(순환참조 회피용 분리), DataInitializer
 ├── user/       User(Role: USER/ADMIN), UserService(UserDetailsService 구현), AuthController, DashboardController, AuthApiController(/api/auth/** REST), dto/(RegisterRequest, LoginRequest, UserResponse)
-├── product/    Product(@Version, decreaseStock/increaseStock 도메인 메서드), ProductService, ProductRepository(findByIdForUpdate)
+├── product/    Product(@Version, decreaseStock/increaseStock 도메인 메서드), ProductService, ProductRepository(findByIdForUpdate), ProductApiController(/api/products REST), dto/(ProductCreateRequest, ProductResponse)
 └── order/      Order, OrderStatus, OrderStatusHistory, OrderService, OrderController, dto/(OrderCreateRequest, OrderDetail)
 ```
 
@@ -106,6 +106,7 @@ src/main/java/demo/order_hub_system/
 | `study/study_2.md` | **설계 방법론** (13장) | Rich vs Anemic Domain Model, Race Condition, 스냅샷/비정규화, 트랜잭션 전파(REQUIRED), 도메인 의존 방향, 권한 검사 위치, 재고 전략(즉시차감/예약/후차감), 락 심화, 의존성 디버깅 방법론(Gradle 오프라인 모드 함정), 영속성 컨텍스트(detach/merge), N+1 전략 비교, 데드락 |
 | `study/study_3.md` | **Docker/배포** (12장) | 컨테이너 vs VM, 이미지 vs 컨테이너, 멀티스테이지 빌드, 레이어 캐싱, compose 서비스명 통신, 12-Factor 환경변수 설정, healthcheck + `service_healthy`, volume, 포트 매핑 |
 | `study/study_20260927.md` | **리팩터링 · 중복 취소 버그 · 낙관적 락 충돌 처리** (7장) | 조회 묶기(`getOrderDetail`), 멱등하지 않은 상태 전이 버그, 안내/자동 재시도/비관적 락 비교와 안내 선택 이유, 예외를 컨트롤러에서 잡는 이유, `@MockitoBean` 테스트 |
+| `study/study_20260927_4.md` | **상품 API · 응답 DTO 매핑 · 권한 검사 위치 · 데이터가 섞인 테스트** (8장) | 노출/비노출 필드 기준, 서비스 vs URL 권한 검사, 201과 Location 생략 이유, id/version 끼워넣기 무시, 위치 기반 테스트 검증의 함정 |
 | `study/study_20260927_3.md` | **인증 API · 세션 고정 공격 · JSON 로그인 직접 구현** (9장) | formLogin이 자동으로 해주던 일, 세션 ID/CSRF 재발급, 사용자 열거 방지, role 끼워넣기 방지, 로그아웃 CSRF, 변이(mutation) 확인 |
 | `study/study_20260927_2.md` | **REST API 설계 · 세션+CSRF+CORS · DTO 분리 · Contract-First** (8장) | HTTP 메서드/상태 코드 선택(401 vs 403, 400 vs 409), 에러 응답 설계, Double Submit Cookie, 프록시로 같은 origin 만들기, 엔티티 직접 반환 문제 |
 | `study/study_4.md` | **보안 — 가격 조작** (11장) | 신뢰 경계(Trust Boundary), OWASP A04 Insecure Design / Parameter Tampering, Mass Assignment와 차이, "검증 강화가 아니라 필드 제거", MockMvc로 HTTP 레벨 공격 재현 테스트 |
@@ -134,6 +135,7 @@ src/main/java/demo/order_hub_system/
 - `process_20260927.md` : 가격 조작 취약점 수정 과정 (PR #23)
 - `process_20260927_2.md` : HANDOVER 남은 과제를 PR 4개로 나눠 처리한 과정, 낙관적 락 처리 TDD, 의사결정 기록
 - `process_20260927_3.md` : 프론트/백엔드 분리 0단계(API 계약 설계) 진행 과정과 의사결정
+- `process_20260927_6.md` : 프론트/백엔드 분리 2-2단계(상품 API) — 서비스 권한 검사 유지 증명, 테스트 정렬 가정 오류와 수정
 - `process_20260927_5.md` : 프론트/백엔드 분리 2-1단계(인증 API) — 세션 고정 방어 구현, 변이 확인, 의사결정
 - `process_20260927_4.md` : 프론트/백엔드 분리 1단계(API 기반 장치) — 임시 컨트롤러 테스트 설계, 겪은 문제 3건과 원인
 
@@ -163,6 +165,7 @@ src/main/java/demo/order_hub_system/
 | `ApiSecurityTest` | `/api/**` 401 JSON, CSRF 쿠키 발급(401에도), `me` 응답(비밀번호 비노출), CSRF 누락/불일치 403·통과, 기존 화면 리다이렉트 회귀 | MockMvc + Security (실제 `/api/auth/me`) |
 | `ServiceExceptionTypeTest` | 서비스가 `ResourceNotFoundException`/`DuplicateResourceException`을 던짐, `IllegalArgumentException` 하위 호환 | `@SpringBootTest` |
 | `AuthApiControllerTest` | 회원가입(BCrypt, 중복 409, 검증 실패, role 끼워넣기 무시) / 로그인(세션 유지, 401, 사용자 열거 방지, **세션 ID·CSRF 재발급**) / 로그아웃(세션 무효화) / 각 CSRF 403 | MockMvc + 실제 Security 체인 + H2 |
+| `ProductApiControllerTest` | 목록(401, 이름순, 내부 필드 비노출) / 등록(ADMIN 201·저장, USER 403·미저장, **authority≠DB role → 403**, 중복 409, 검증 400, 재고 0 허용, id/version 무시, CSRF 403) | MockMvc + 실제 Security 체인 + H2 |
 | `OrderHubSystemApplicationTests` | 컨텍스트 로딩 | H2 |
 
 - 참고: Spring Boot 4.1.0에서는 `@DataJpaTest`/`@AutoConfigureMockMvc`를 쓸 수 없어서,
@@ -210,8 +213,9 @@ src/main/java/demo/order_hub_system/
   - [x] 0단계 API 계약 설계: `result/api-spec.md`(명세 초안 v0.1), `study/study_20260927_2.md`, `process/process_20260927_3.md` (PR 리뷰/머지 필요)
   - [x] 1단계 백엔드 기반 (`claude/api-foundation`): 세분화 예외, `@RestControllerAdvice` + 프레임워크 예외 리졸버, `/api/**` Security 체인(401/403 JSON), CSRF 쿠키, 실제 `GET /api/auth/me` — `process/process_20260927_4.md` (PR #32, 머지 필요. 리뷰 후 임시 컨트롤러를 제거하고 실제 엔드포인트 기반 테스트로 전환)
   - [x] 2-1단계 인증 API (`claude/api-auth`): 로그인/로그아웃/회원가입, 세션 ID·CSRF 토큰 재발급(변이 확인), 검증 실패/깨진 JSON 핸들러, CSRF 검증을 실제 POST API로 이전 — `process/process_20260927_5.md`, `study/study_20260927_3.md` (PR 리뷰/머지 필요)
-  - [ ] 2-2단계 상품 API (`claude/api-products`): `GET/POST /api/products`, `ProductResponse`, ADMIN 전용 등록
-  - [ ] 2-3~6단계: 주문/대시보드 API → React 골격 → 화면 → 배포 통합 → Thymeleaf 제거
+  - [x] 2-2단계 상품 API (`claude/api-products`): `GET/POST /api/products`, `ProductResponse`, ADMIN 전용 등록(서비스 권한 검사 유지, 변이 확인) — `process/process_20260927_6.md`, `study/study_20260927_4.md` (PR 리뷰/머지 필요)
+  - [ ] 2-3단계 주문 API (`claude/api-orders`): 응답 DTO, LAZY/N+1 주의, 상태 변경 `PATCH`/취소 `POST`, 낙관적 락 409
+  - [ ] 2-4~6단계: 대시보드 API → React 골격 → 화면 → 배포 통합 → Thymeleaf 제거
 
 **부하 테스트 후속 실험** — 6장 "미실행 후속 실험" 참고
 

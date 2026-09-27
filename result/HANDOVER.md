@@ -105,6 +105,7 @@ src/main/java/demo/order_hub_system/
 | `study/study_2.md` | **설계 방법론** (13장) | Rich vs Anemic Domain Model, Race Condition, 스냅샷/비정규화, 트랜잭션 전파(REQUIRED), 도메인 의존 방향, 권한 검사 위치, 재고 전략(즉시차감/예약/후차감), 락 심화, 의존성 디버깅 방법론(Gradle 오프라인 모드 함정), 영속성 컨텍스트(detach/merge), N+1 전략 비교, 데드락 |
 | `study/study_3.md` | **Docker/배포** (12장) | 컨테이너 vs VM, 이미지 vs 컨테이너, 멀티스테이지 빌드, 레이어 캐싱, compose 서비스명 통신, 12-Factor 환경변수 설정, healthcheck + `service_healthy`, volume, 포트 매핑 |
 | `study/study_20260927.md` | **리팩터링 · 중복 취소 버그 · 낙관적 락 충돌 처리** (7장) | 조회 묶기(`getOrderDetail`), 멱등하지 않은 상태 전이 버그, 안내/자동 재시도/비관적 락 비교와 안내 선택 이유, 예외를 컨트롤러에서 잡는 이유, `@MockitoBean` 테스트 |
+| `study/study_20260927_2.md` | **REST API 설계 · 세션+CSRF+CORS · DTO 분리 · Contract-First** (8장) | HTTP 메서드/상태 코드 선택(401 vs 403, 400 vs 409), 에러 응답 설계, Double Submit Cookie, 프록시로 같은 origin 만들기, 엔티티 직접 반환 문제 |
 | `study/study_4.md` | **보안 — 가격 조작** (11장) | 신뢰 경계(Trust Boundary), OWASP A04 Insecure Design / Parameter Tampering, Mass Assignment와 차이, "검증 강화가 아니라 필드 제거", MockMvc로 HTTP 레벨 공격 재현 테스트 |
 
 ### 문서 전반에서 반복되는 핵심 원칙
@@ -130,6 +131,7 @@ src/main/java/demo/order_hub_system/
 
 - `process_20260927.md` : 가격 조작 취약점 수정 과정 (PR #23)
 - `process_20260927_2.md` : HANDOVER 남은 과제를 PR 4개로 나눠 처리한 과정, 낙관적 락 처리 TDD, 의사결정 기록
+- `process_20260927_3.md` : 프론트/백엔드 분리 0단계(API 계약 설계) 진행 과정과 의사결정
 
 ### `result.md` — 실행 결과 (#1, 2026-08-30, MacBook Air)
 
@@ -196,7 +198,10 @@ src/main/java/demo/order_hub_system/
 - [ ] 낙관적 락 충돌 처리는 **안내 메시지만** 적용됨. 충돌이 잦다고 확인되면 자동 재시도(새 트랜잭션·멱등성 고려) 또는 비관적 락(`findByIdForUpdate`) 전환을 검토 (`study/study_20260927.md` §4)
 
 **다음 큰 작업 (구상)**
-- [ ] 프론트/백엔드 분리: 백엔드 `/api/**` REST API화 + `front/`에 React(Vite, TS), 세션 인증 유지 — 결정 사항과 단계별 계획은 `result/idea.md` 참고 (0단계 API 계약 설계부터 시작 예정)
+- [ ] 프론트/백엔드 분리: 백엔드 `/api/**` REST API화 + `front/`에 React(Vite, TS), 세션 인증 유지 — 결정 사항과 단계별 계획은 `result/idea.md` 참고
+  - [x] 0단계 API 계약 설계: `result/api-spec.md`(명세 초안 v0.1), `study/study_20260927_2.md`, `process/process_20260927_3.md` (PR 리뷰/머지 필요)
+  - [ ] 1단계 백엔드 기반 (`claude/api-foundation`): `@RestControllerAdvice`, Security JSON 응답(401/403), CSRF 쿠키, 세분화 예외
+  - [ ] 2~6단계: 도메인별 API 전환 → React 골격 → 화면 → 배포 통합 → Thymeleaf 제거
 
 **부하 테스트 후속 실험** — 6장 "미실행 후속 실험" 참고
 

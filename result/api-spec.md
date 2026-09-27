@@ -4,7 +4,7 @@
 > 구현 전에 이 문서를 먼저 합의하고, 구현하면서 달라지는 부분은 이 문서를 먼저 고칩니다.
 > 개념 배경: `study/study_20260927_2.md`
 >
-> 작성일: 2026-09-27 · 상태: **초안 v0.1** — 1단계(공통 예외 처리 · Security JSON · CSRF 쿠키)는 구현 완료, 인증 API(`me`/`register`/`login`/`logout`)는 구현됨(2-1단계), 나머지 엔드포인트는 2단계에서 구현
+> 작성일: 2026-09-27 · 상태: **초안 v0.1** — 1단계(공통 예외 처리 · Security JSON · CSRF 쿠키)는 구현 완료, 인증 API(`me`/`register`/`login`/`logout`, 2-1단계)와 상품 API(`GET/POST /api/products`, 2-2단계)는 구현됨, 나머지 엔드포인트는 2단계에서 구현
 
 ---
 
@@ -161,17 +161,19 @@
 
 ### 5-2. 상품
 
-#### `GET /api/products`
-- 200 → `ProductResponse[]`
+#### `GET /api/products` ✅ 구현됨 (2-2단계)
+- 200 → `ProductResponse[]` (이름순)
+- 401 `UNAUTHENTICATED`
 
-#### `POST /api/products` (ADMIN)
+#### `POST /api/products` (ADMIN) ✅ 구현됨 (2-2단계)
 ```json
 // 요청
 { "name": "기계식 키보드", "price": 89000, "stockQuantity": 30 }
 ```
-- 201 → `ProductResponse` (+ `Location: /api/products/{id}`)
+- 201 → `ProductResponse` (`Location` 헤더는 **생략** — 단건 조회 API가 없어 존재하지 않는 주소를 알려주게 되므로. 단건 조회가 생기면 추가)
+- 요청에 `id`/`version` 등을 끼워 보내도 **무시**
 - 400 `VALIDATION_FAILED`: name 필수·200자 이하, price 0.01 이상, stockQuantity 0 이상
-- 403 `FORBIDDEN`: "관리자만 상품을 등록할 수 있습니다"
+- 403 `FORBIDDEN`: "관리자만 상품을 등록할 수 있습니다" — 관리자 여부는 세션 authority가 아니라 **서비스가 DB의 role**로 판단
 - 409 `DUPLICATE`: "이미 등록된 상품명입니다"
 
 ### 5-3. 주문
@@ -184,7 +186,7 @@
 // 요청 — ⚠️ price 필드는 받지 않는다 (가격 조작 방지, study/study_4.md). 보내도 무시됨.
 { "productId": 1, "quantity": 2, "orderNote": "문 앞에 두세요" }
 ```
-- 201 → `OrderResponse` (+ `Location: /api/orders/{id}`), 저장되는 단가는 서버가 조회한 `product.price`
+- 201 → `OrderResponse` (`Location`은 단건 조회 API와 함께 결정), 저장되는 단가는 서버가 조회한 `product.price`
 - 400 `VALIDATION_FAILED`: productId 필수, quantity 1 이상, orderNote 500자 이하
 - 404 `NOT_FOUND`: 상품 없음
 - 409 `INVALID_STATE`: "재고가 부족합니다 (상품: …, 현재 재고: N개)"

@@ -154,13 +154,18 @@ src/main/java/demo/order_hub_system/
 
 ## 8. 최근 세션 작업 내역 (2026-09-27)
 
-브랜치 `claude/order-service-refactor-docs-reorg`에 푸시됨 (**PR 미생성**).
+브랜치 `claude/order-service-refactor-docs-reorg` — 리팩터링/문서 이동/CLAUDE.md는 **PR #21, #22로 main에 머지 완료**.
+HANDOVER 추가 커밋(`004c379`, `485fdcc`)과 이 정정은 후속 PR로 올림.
 
 | 커밋 | 내용 |
 |---|---|
 | `6bfb82d` | OrderService 리팩터링: `findOrder`/`validateOrderAccess`/`isAdmin` 헬퍼 추출, `getOrderDetail()`(주문+이력 한 트랜잭션, `OrderDetail` record), 이미 취소된 주문 재취소 시 `IllegalStateException`, 컨트롤러 catch 범위 축소, `OrderServiceTest` 추가 |
 | `9f345bd` | `study_1~4.md` → `study/`, `process_1.md` → `process/` 이동, 코드/문서 내 참조 경로를 `study/study_N.md`로 수정 |
-| `9ef740a` | `CLAUDE.md` 추가 (작업 규칙) |
+| `9ef740a` | `CLAUDE.md` 추가 (작업 규칙) — PR #22로 머지 |
+| `004c379` | `HANDOVER.md` 추가 및 `CLAUDE.md` 규칙 보완 |
+| `485fdcc` | 루트에 잘못 커밋된 `HANDOVER.md` 제거 (`result/HANDOVER.md`로 이동) |
+
+- 별도 브랜치(PR #23)에서 `process/process_20260927.md`(가격 조작 취약점 수정 과정 기록)가 main에 추가됨
 
 - ⚠️ 파일 이동(rename)과 `OrderService.java`의 경로 수정 한 줄이 첫 커밋(`6bfb82d`)에 섞여 들어감 — 결과물엔 문제없고 커밋 이력만 덜 깔끔함
 
@@ -169,9 +174,11 @@ src/main/java/demo/order_hub_system/
 ## 9. 남은 과제 / 알려진 이슈
 
 **작업 관련**
-- [ ] `claude/order-service-refactor-docs-reorg` 브랜치 PR 생성 → main 머지
-- [ ] (선택) 위 커밋 분리 정리 (force push 필요)
-- [ ] 커밋 안 된 로컬 산출물 정리: `tmp/`, `output/`(코드 개념 PDF), `front/`(빈 폴더), `deps.txt`, `MOBILE_TEST.md`(모바일 커밋 테스트용) → `.gitignore` 추가 또는 삭제 여부 결정
+- [x] ~~`claude/order-service-refactor-docs-reorg` PR 생성 → main 머지~~ (PR #21, #22 머지 완료)
+- [ ] HANDOVER 정정 PR 머지
+- [ ] (선택) `6bfb82d` 커밋 분리 정리 — 이미 머지되어 이력 재작성 실익 낮음, 사실상 종료
+- [ ] 커밋 안 된 로컬 산출물 정리: `tmp/`, `output/`(코드 개념 PDF), `front/`(빈 폴더), `deps.txt` → `.gitignore` 추가 또는 삭제 여부 결정
+- [ ] `MOBILE_TEST.md`(모바일 커밋 테스트용)는 이미 커밋된 추적 파일 — 삭제 여부 결정
 
 **코드 관련**
 - [ ] `OrderPriceTamperingTest`가 `orderRepository.findAll()` + `hasSize(1)`로 검증 — 초기 데이터에 주문이 생기면 깨질 수 있음 → 테스트 사용자 기준 조회로 변경 권장

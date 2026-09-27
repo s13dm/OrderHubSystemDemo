@@ -3,6 +3,7 @@ package demo.order_hub_system.config;
 import demo.order_hub_system.user.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.*;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -56,7 +57,10 @@ public class SecurityConfig {
      * Spring Security는 요청이 들어오면 여러 필터를 순서대로 통과시킴.
      * SecurityFilterChain 으로 각 URL 패턴에 대한 정책을 선언.
      */
+    // 기존 화면(Thymeleaf)용 체인. /api/** 는 ApiSecurityConfig의 @Order(1) 체인이 먼저 처리하고,
+    // 여기는 나머지 모든 경로를 담당하므로 가장 나중(@Order(2))에 평가되게 명시한다.
     @Bean
+    @Order(2)
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
             // 위에서 만든 인증 공급자를 Security 에 등록

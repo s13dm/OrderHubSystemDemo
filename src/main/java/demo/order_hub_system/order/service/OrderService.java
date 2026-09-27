@@ -1,5 +1,6 @@
 package demo.order_hub_system.order.service;
 
+import demo.order_hub_system.common.exception.ResourceNotFoundException;
 import demo.order_hub_system.order.dto.OrderCreateRequest;
 import demo.order_hub_system.order.dto.OrderDetail;
 import demo.order_hub_system.order.entity.Order;
@@ -255,12 +256,14 @@ public class OrderService {
      */
     private User findUser(String username) {
         return userRepository.findByUsername(username)
-                .orElseThrow(() -> new IllegalArgumentException("사용자를 찾을 수 없습니다"));
+                .orElseThrow(() -> new ResourceNotFoundException("사용자를 찾을 수 없습니다"));
     }
 
     private Order findOrder(Long id) {
         return orderRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("주문을 찾을 수 없습니다"));
+                // 수정 전: IllegalArgumentException → API에서 400과 구분되지 않음. 수정 후: ResourceNotFoundException → 404
+                // (IllegalArgumentException의 하위 타입이라 기존 catch/테스트는 그대로 동작) (참고: study/study_20260927_2.md "에러 응답을 어떻게 설계할까")
+                .orElseThrow(() -> new ResourceNotFoundException("주문을 찾을 수 없습니다"));
     }
 
     private void validateOrderAccess(Order order, User user) {

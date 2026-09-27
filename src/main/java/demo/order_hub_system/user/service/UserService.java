@@ -1,5 +1,7 @@
 package demo.order_hub_system.user.service;
 
+import demo.order_hub_system.common.exception.ResourceNotFoundException;
+import demo.order_hub_system.common.exception.DuplicateResourceException;
 import demo.order_hub_system.user.dto.RegisterRequest;
 import demo.order_hub_system.user.entity.User;
 import demo.order_hub_system.user.repository.UserRepository;
@@ -70,11 +72,12 @@ public class UserService implements UserDetailsService {
     public void register(RegisterRequest request) {
         // 아이디 중복 검사
         if (userRepository.existsByUsername(request.getUsername())) {
-            throw new IllegalArgumentException("이미 사용 중인 아이디입니다");
+            // 수정 전: IllegalArgumentException(400) → 수정 후: DuplicateResourceException(409, 현재 데이터와 충돌). (참고: study/study_20260927_2.md "에러 응답을 어떻게 설계할까")
+            throw new DuplicateResourceException("이미 사용 중인 아이디입니다");
         }
         // 이메일 중복 검사
         if (userRepository.existsByEmail(request.getEmail())) {
-            throw new IllegalArgumentException("이미 사용 중인 이메일입니다");
+            throw new DuplicateResourceException("이미 사용 중인 이메일입니다");
         }
         // 비밀번호 일치 여부 확인
         if (!request.getPassword().equals(request.getConfirmPassword())) {
@@ -91,6 +94,21 @@ public class UserService implements UserDetailsService {
 
         // DB에 저장 (JPA가 INSERT 쿼리 실행)
         userRepository.save(user);
+    }
+
+    /**
+     * username으로 사용자 조회 (API의 "현재 로그인 사용자 정보" 응답 등에 사용)
+     *
+     * loadUserByUsername()과 별도로 둔 이유:
+     *   loadUserByUsername()은 Spring Security 인증용이라 UserDetails(비밀번호 해시 포함)를 반환하고
+     *   못 찾으면 UsernameNotFoundException을 던진다. 여기서는 email 등 화면/API에 필요한 필드가 든
+     *   User 엔티티가 필요하고, 못 찾으면 API에서 404로 변환되는 ResourceNotFoundException이어야 한다.
+     *
+     * @throws ResourceNotFoundException 해당 사용자명이 DB에 없을 때 (예: 로그인 후 계정이 삭제된 경우)
+     */
+    public User getUser(String username) {
+        return userRepository.findByUsername(username)
+                .orElseThrow(() -> new ResourceNotFoundException("사용자를 찾을 수 없습니다"));
     }
 
     /**

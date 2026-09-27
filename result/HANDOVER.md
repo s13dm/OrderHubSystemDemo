@@ -75,7 +75,8 @@ git 커밋 순서 기준 (오래된 것 → 최신).
 | 8 | 비관적 락 `findByIdForUpdate` + 진짜 스레드 2개로 대기 시간 검증 | study_1 §17, study_2 §12 |
 | 9 | Docker 로컬 배포 구성 (+ MySQL 8 Public Key Retrieval 에러 수정) | study_3 |
 | 10 | **가격 조작(Price Tampering) 취약점 수정** — DTO에서 `price` 제거, 서버가 `product.getPrice()` 사용 | study_4 |
-| 11 | OrderService 리팩터링 + 중복 취소 버그 수정 (이번 세션) | 8장 참고 |
+| 11 | OrderService 리팩터링 + 중복 취소 버그 수정 (PR #21) | study_20260927 §2~3 |
+| 12 | 낙관적 락 충돌 시 500 대신 안내 메시지 (생성/상태 변경/취소, PR #27) — 자동 재시도는 의도적으로 미적용 | study_20260927 §4 |
 
 ---
 
@@ -103,6 +104,7 @@ src/main/java/demo/order_hub_system/
 | `study/study_1.md` | **소스코드 문법** (18장) | Java(enum, Optional, Stream, Builder), Lombok, DI, MVC, JPA 매핑, 쿼리 메서드, Bean Validation, 트랜잭션/Dirty Checking, Security, PRG, Thymeleaf, 예외 처리, 감사 로그, 재고 도메인, 낙관적/비관적 락, N+1 코드 |
 | `study/study_2.md` | **설계 방법론** (13장) | Rich vs Anemic Domain Model, Race Condition, 스냅샷/비정규화, 트랜잭션 전파(REQUIRED), 도메인 의존 방향, 권한 검사 위치, 재고 전략(즉시차감/예약/후차감), 락 심화, 의존성 디버깅 방법론(Gradle 오프라인 모드 함정), 영속성 컨텍스트(detach/merge), N+1 전략 비교, 데드락 |
 | `study/study_3.md` | **Docker/배포** (12장) | 컨테이너 vs VM, 이미지 vs 컨테이너, 멀티스테이지 빌드, 레이어 캐싱, compose 서비스명 통신, 12-Factor 환경변수 설정, healthcheck + `service_healthy`, volume, 포트 매핑 |
+| `study/study_20260927.md` | **리팩터링 · 중복 취소 버그 · 낙관적 락 충돌 처리** (7장) | 조회 묶기(`getOrderDetail`), 멱등하지 않은 상태 전이 버그, 안내/자동 재시도/비관적 락 비교와 안내 선택 이유, 예외를 컨트롤러에서 잡는 이유, `@MockitoBean` 테스트 |
 | `study/study_4.md` | **보안 — 가격 조작** (11장) | 신뢰 경계(Trust Boundary), OWASP A04 Insecure Design / Parameter Tampering, Mass Assignment와 차이, "검증 강화가 아니라 필드 제거", MockMvc로 HTTP 레벨 공격 재현 테스트 |
 
 ### 문서 전반에서 반복되는 핵심 원칙
@@ -124,6 +126,11 @@ src/main/java/demo/order_hub_system/
 - 매 요청 고유 username/email 생성, 실패 사유별 분류, smoke 모드(20건) 선행
 - 실행 전 가설: BCrypt 연산 + HikariCP 풀(기본 10) 대기가 1차 병목
 
+### `process/process_20260927.md`, `process/process_20260927_2.md` — 2026-09-27 작업 기록
+
+- `process_20260927.md` : 가격 조작 취약점 수정 과정 (PR #23)
+- `process_20260927_2.md` : HANDOVER 남은 과제를 PR 4개로 나눠 처리한 과정, 낙관적 락 처리 TDD, 의사결정 기록
+
 ### `result.md` — 실행 결과 (#1, 2026-08-30, MacBook Air)
 
 | 총 건수 | VU | 소요 | TPS | 성공/실패 | 병목 |
@@ -144,7 +151,8 @@ src/main/java/demo/order_hub_system/
 | `ProductPessimisticLockTest` | 두 번째 트랜잭션이 잠금 해제까지 대기(≥900ms), 최종 재고 5 | 실제 스레드 2개 + 테스트 전용 헬퍼 빈 |
 | `OrderStatusHistoryNPlusOneTest` | 이력 조회 쿼리 수 == 1 | Hibernate Statistics |
 | `OrderPriceTamperingTest` | `price=1`을 끼워 보내도 실제 단가(50,000원) 저장 | MockMvc + Security |
-| `OrderServiceTest` | 주문+이력 함께 조회, 이미 취소된 주문 재취소 거부(재고 이중 복구 방지) | 이번 세션 추가 |
+| `OrderServiceTest` | 주문+이력 함께 조회, 이미 취소된 주문 재취소 거부(재고 이중 복구 방지) | Mockito 단위 테스트 |
+| `OrderOptimisticLockHandlingTest` | 낙관적 락 충돌 예외 시 3개 엔드포인트가 500 대신 안내 메시지 전달 (PR #27) | MockMvc + `@MockitoBean OrderService` |
 | `OrderHubSystemApplicationTests` | 컨텍스트 로딩 | H2 |
 
 - 참고: Spring Boot 4.1.0에서는 `@DataJpaTest`/`@AutoConfigureMockMvc`를 쓸 수 없어서,
@@ -154,40 +162,38 @@ src/main/java/demo/order_hub_system/
 
 ## 8. 최근 세션 작업 내역 (2026-09-27)
 
-브랜치 `claude/order-service-refactor-docs-reorg` — 리팩터링/문서 이동/CLAUDE.md는 **PR #21, #22로 main에 머지 완료**.
-HANDOVER 추가 커밋(`004c379`, `485fdcc`)과 이 정정은 후속 PR로 올림.
+이날 세션은 크게 두 단계였다.
 
-| 커밋 | 내용 |
+**1단계 — 리팩터링/문서 이동/HANDOVER (모두 main 머지 완료)**
+
+| PR | 내용 |
 |---|---|
-| `6bfb82d` | OrderService 리팩터링: `findOrder`/`validateOrderAccess`/`isAdmin` 헬퍼 추출, `getOrderDetail()`(주문+이력 한 트랜잭션, `OrderDetail` record), 이미 취소된 주문 재취소 시 `IllegalStateException`, 컨트롤러 catch 범위 축소, `OrderServiceTest` 추가 |
-| `9f345bd` | `study_1~4.md` → `study/`, `process_1.md` → `process/` 이동, 코드/문서 내 참조 경로를 `study/study_N.md`로 수정 |
-| `9ef740a` | `CLAUDE.md` 추가 (작업 규칙) — PR #22로 머지 |
-| `004c379` | `HANDOVER.md` 추가 및 `CLAUDE.md` 규칙 보완 |
-| `485fdcc` | 루트에 잘못 커밋된 `HANDOVER.md` 제거 (`result/HANDOVER.md`로 이동) |
+| #21 | OrderService 리팩터링(`findOrder`/`validateOrderAccess`/`isAdmin` 추출, `getOrderDetail()`, 재취소 시 `IllegalStateException`, `OrderServiceTest`), `study_1~4.md` → `study/`, `process_1.md` → `process/` 이동 |
+| #22 | `CLAUDE.md` 추가 (작업 규칙) |
+| #23 | `process/process_20260927.md` (가격 조작 취약점 수정 과정) |
+| #24 | `result/HANDOVER.md` 추가/정정 (PR 머지 상태 반영) |
 
-- 별도 브랜치(PR #23)에서 `process/process_20260927.md`(가격 조작 취약점 수정 과정 기록)가 main에 추가됨
+- ⚠️ #21의 `6bfb82d`에는 파일 이동(rename)과 코드 수정이 섞여 있음 — 이미 머지되어 이력만 덜 깔끔할 뿐 결과물엔 문제 없음
 
-- ⚠️ 파일 이동(rename)과 `OrderService.java`의 경로 수정 한 줄이 첫 커밋(`6bfb82d`)에 섞여 들어감 — 결과물엔 문제없고 커밋 이력만 덜 깔끔함
+**2단계 — HANDOVER 남은 과제 처리 (PR 4개, 머지 대기 — 상세: `process/process_20260927_2.md`)**
+
+| PR | 브랜치 | 내용 |
+|---|---|---|
+| #25 | `claude/repo-cleanup` | `MOBILE_TEST.md` 삭제, `.gitignore`에 `tmp/`·`output/`·`deps.txt` 추가 |
+| #26 | `claude/fix-price-tampering-test` | `OrderPriceTamperingTest`를 테스트 사용자 기준 조회로 변경 |
+| #27 | `claude/optimistic-lock-handling` | 낙관적 락 충돌 안내 메시지 + `OrderOptimisticLockHandlingTest` (Red→Green) |
+| (문서 PR) | `claude/docs-sync` | study_1/2 정정, `study_20260927.md`, `process_20260927_2.md`, `CLAUDE.md` 공백 변경, 이 HANDOVER 갱신 |
 
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
 
 **작업 관련**
-- [x] ~~`claude/order-service-refactor-docs-reorg` PR 생성 → main 머지~~ (PR #21, #22 머지 완료)
-- [ ] HANDOVER 정정 PR 머지
-- [ ] (선택) `6bfb82d` 커밋 분리 정리 — 이미 머지되어 이력 재작성 실익 낮음, 사실상 종료
-- [ ] 커밋 안 된 로컬 산출물 정리: `tmp/`, `output/`(코드 개념 PDF), `front/`(빈 폴더), `deps.txt` → `.gitignore` 추가 또는 삭제 여부 결정
-- [ ] `MOBILE_TEST.md`(모바일 커밋 테스트용)는 이미 커밋된 추적 파일 — 삭제 여부 결정
+- [ ] PR #25, #26, #27 및 문서 PR 머지 (머지 후 이 문서의 "머지 대기" 표기를 정리)
+- [ ] `front/`(`.gitkeep`만 있는 빈 폴더, 미추적) 유지/삭제 결정 — `tmp/`, `output/`, `deps.txt`는 `.gitignore`로 처리됨
 
 **코드 관련**
-- [ ] `OrderPriceTamperingTest`가 `orderRepository.findAll()` + `hasSize(1)`로 검증 — 초기 데이터에 주문이 생기면 깨질 수 있음 → 테스트 사용자 기준 조회로 변경 권장
-- [ ] 낙관적 락 충돌(`ObjectOptimisticLockingFailureException`) 발생 시 재시도/사용자 안내 처리 없음 (study_2 §8-3)
-
-**문서 관련 (내용이 현재 코드와 어긋난 부분)**
-- [ ] `study_1.md` §1-5, §7, §13-3, §13-5 코드 예시가 옛 코드 기준 — `req.getPrice()`, `OrderCreateRequest.price`, `getStatusHistory()`는 현재 제거됨
-- [ ] `study_2.md` §2 "이 프로젝트는 락 처리를 하지 않은 단순 구현" 경고 → 이후 `@Version` 적용됨
-- [ ] 이번 세션의 리팩터링/중복 취소 버그 수정 내용을 study 문서로 정리 (`study/study_20260927.md` 후보)
+- [ ] 낙관적 락 충돌 처리는 **안내 메시지만** 적용됨. 충돌이 잦다고 확인되면 자동 재시도(새 트랜잭션·멱등성 고려) 또는 비관적 락(`findByIdForUpdate`) 전환을 검토 (`study/study_20260927.md` §4)
 
 **부하 테스트 후속 실험** — 6장 "미실행 후속 실험" 참고
 

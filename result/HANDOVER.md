@@ -242,14 +242,23 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 |---|---|---|
 | #37 | `claude/handover-update-2` | HANDOVER: 프론트 분리 0~2단계(PR #29~36) 반영, 머지 정책 변경 기록 |
 
-**4단계 — 프론트/백엔드 분리 3단계: React 프론트 골격 (PR 생성 예정, 머지는 사용자가 진행)**
+**4단계 — 프론트/백엔드 분리 3단계: React 프론트 골격 (PR #39, #40 — 모두 main 머지 완료)**
 
-| 내용 |
-|---|
-| `front/`에 Vite + React + TypeScript 프로젝트 생성. `/api` 프록시(→ `localhost:8082`), fetch 래퍼(`src/api/client.ts` — 쿠키 전송, CSRF 헤더 자동 첨부, 에러 변환, 401 공통 처리), `AuthContext`(TanStack Query로 `/api/auth/me` 조회), `RequireAuth` 가드, 실제 동작하는 로그인 화면 + 대시보드 데이터를 보여주는 홈 화면, 주문/상품은 4단계용 placeholder |
-| 단위 테스트 6건(`client.test.ts`) + 변이 확인(CSRF 헤더 첨부 코드를 빼면 실패하는지 확인) |
-| `npm audit` 대응: `react-router-dom` v6→v7 업그레이드(CVE 해소), `vite`/`vitest`/`esbuild`의 개발 서버 전용 취약점은 근거를 남기고 수용 |
-| Docker로 백엔드를 최신 코드로 재빌드해 Vite 프록시 경유 로그인→대시보드 조회→로그아웃 전체 흐름을 curl로 실제 검증 |
+| PR | 브랜치 | 내용 |
+|---|---|---|
+| #39 | `claude/front-scaffold` | `front/`에 Vite + React + TypeScript 프로젝트 생성. `/api` 프록시(→ `localhost:8082`), fetch 래퍼(`src/api/client.ts` — 쿠키 전송, CSRF 헤더 자동 첨부, 에러 변환, 401 공통 처리), `AuthContext`(TanStack Query로 `/api/auth/me` 조회), `RequireAuth` 가드, 실제 동작하는 로그인 화면 + 대시보드 데이터를 보여주는 홈 화면, 주문/상품은 4단계용 placeholder |
+| #40 | `claude/front-scaffold` (같은 브랜치에 이어서) | `CLAUDE.md` 수정 — **문서 네이밍 규칙 변경** (아래 참고), Git 규칙 표현 정리 |
+
+- 단위 테스트 6건(`client.test.ts`) + 변이 확인(CSRF 헤더 첨부 코드를 빼면 실패하는지 확인)
+- `npm audit` 대응: `react-router-dom` v6→v7 업그레이드(CVE 해소), `vite`/`vitest`/`esbuild`의 개발 서버 전용 취약점은 근거를 남기고 수용
+- Docker로 백엔드를 최신 코드로 재빌드해 Vite 프록시 경유 로그인→대시보드 조회→로그아웃 전체 흐름을 curl로 실제 검증
+- ✅ **`CLAUDE.md` 문서 네이밍 규칙 변경 (PR #40) — 확인 완료**: `study/`, `process/` 새 파일명은 날짜(`yyyymmdd`) 없이 **영어 한줄 요약**으로 짓는다 (예: `study_react-frontend-scaffold.md`). 사용자 확인: "아래의 방식을 따라 yyyymmdd는 무시해도 좋아." 기존에 만든 날짜 방식 문서(`study_20260927_2~7.md`, `process_20260927_2~9.md` 등)는 서로 참조가 많이 얽혀 있어 **그대로 유지**하고, 이 규칙은 **앞으로 새로 만드는 문서부터** 적용한다.
+
+**세션 확인/테스트 관련 (코드 변경 없음)**
+
+- 3단계 화면을 사용자가 직접 확인: `docker compose up --build` + `front/`에서 `npm run dev`로 실행 방법을 안내함.
+- 프록시 `ECONNREFUSED` 오류는 백엔드 미기동이 원인이었고, 사용자가 직접 백엔드를 켜서 해결.
+- **작업 습관 정정**: 세션이 화면 확인을 위해 개발 서버/컨테이너를 먼저 실행해줬으나, 사용자가 "실행하지 말고 방법만 알려달라"고 정정함 → 메모리에 저장(`prefers-manual-run-instructions`). 이후 "어떻게 실행해?" 같은 질문에는 명령어만 안내하고, 명시적 요청이 있을 때만 실행한다.
 
 상세: `process/process_20260927_9.md`, 개념: `study/study_20260927_7.md`
 
@@ -272,7 +281,7 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
   - [x] 2-2단계 상품 API (PR #34): `GET/POST /api/products`, `ProductResponse`, ADMIN 전용 등록(서비스 권한 검사 유지, 변이 확인) — `process/process_20260927_6.md`, `study/study_20260927_4.md`
   - [x] 2-3단계 주문 API (PR #35): 응답 DTO 2종, `@EntityGraph`로 N+1 해결(변이 확인), 상태 변경 `PATCH`/취소 `POST` — `process/process_20260927_7.md`, `study/study_20260927_5.md`
   - [x] 2-4단계 대시보드 API (PR #36): `GET /api/dashboard`, 403 없는 설계, role은 세션에서 추출 — `process/process_20260927_8.md`, `study/study_20260927_6.md`. **2단계(도메인별 API 전환) 전체 완료, 0~2단계 모두 main 머지 완료**
-  - [x] 3단계 React 프론트 골격 (`claude/front-scaffold`): Vite+TS, `/api` 프록시, fetch 래퍼(CSRF 헤더 자동 첨부, 401 처리), `AuthContext`/`RequireAuth`, 실동작 로그인+홈 화면 — `process/process_20260927_9.md`, `study/study_20260927_7.md` (PR 리뷰/머지 필요 — 사용자가 직접 머지)
+  - [x] 3단계 React 프론트 골격 (PR #39, #40): Vite+TS, `/api` 프록시, fetch 래퍼(CSRF 헤더 자동 첨부, 401 처리), `AuthContext`/`RequireAuth`, 실동작 로그인+홈 화면 — `process/process_20260927_9.md`, `study/study_20260927_7.md`. 실제 로그인~로그아웃 흐름을 브라우저로 확인 완료
   - [ ] 4단계: 화면 구현 (로그인/회원가입 → 주문 목록 → 생성 → 상세/취소 → 상품 → 대시보드)
   - [ ] 5단계: 배포 통합 (`front/Dockerfile`, `docker-compose`에 nginx 프록시 추가)
   - [ ] 6단계: 기존 Thymeleaf 컨트롤러/템플릿 제거 (전환 완료 확인 후)
@@ -284,5 +293,5 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 ## 10. 작업 규칙 (CLAUDE.md 요약)
 
 - 코드: 한국어 상세 주석("왜"까지), 버그 수정 시 수정 전/후 + 참고 문서 링크, 회귀 테스트 필수
-- 문서: 개념 정리 → `study/study_yyyymmdd.md`, 작업 과정 → `process/process_yyyymmdd.md` (기존 순번 파일은 유지)
+- 문서: 개념 정리 → `study/`, 작업 과정 → `process/`. **새 파일명은 날짜 없이 영어 한줄 요약으로** (예: `study_react-frontend-scaffold.md`, PR #40 규칙 + 사용자 확인). 기존 순번/날짜 방식 파일은 그대로 유지
 - Git: `main` 직접 커밋 금지, `claude/<작업>` 브랜치 + PR **생성까지만** (2026-09-27 세션 중 규칙 변경 — **직접 메인 브랜치 머지 금지**, 머지는 사용자가 GitHub에서 직접 함), 한국어 커밋 메시지, 성격별 커밋 분리, 커밋 전 테스트 실행, 산출물 커밋 금지

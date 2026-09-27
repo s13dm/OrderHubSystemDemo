@@ -7,6 +7,7 @@ import demo.order_hub_system.order.service.OrderService;
 import demo.order_hub_system.product.service.ProductService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -30,6 +31,15 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
  * PRG 패턴 (Post-Redirect-Get):
  *   POST 처리 후 redirect: 를 반환하여 새로고침 시 중복 제출 방지
  *   RedirectAttributes.addFlashAttribute() 로 리다이렉트 후에도 메시지 전달
+ *
+ * 낙관적 락 충돌 처리 (ObjectOptimisticLockingFailureException):
+ *   수정 전 문제: Product의 @Version 충돌 예외를 catch하지 않아, 동시 주문/취소 시
+ *     충돌한 쪽 사용자가 이유를 알 수 없는 500 에러 페이지를 보았다. (재고는 롤백으로 안전)
+ *   수정 내용: 재고를 건드리는 3개 엔드포인트(생성/상태 변경/취소)에서 이 예외를 catch해
+ *     "다시 시도해 주세요" 안내를 보여준다.
+ *   자동 재시도를 하지 않은 이유: 사용자가 바뀐 재고 상태를 보고 다시 판단하는 편이 자연스럽고,
+ *     재시도는 트랜잭션 경계/멱등성까지 고려해야 하는 별도 주제이기 때문이다.
+ *   (참고: study/study_20260927.md "낙관적 락 충돌, 어떻게 처리할까")
  */
 @Controller
 @RequestMapping("/orders")  // 이 컨트롤러의 모든 URL은 /orders 로 시작
@@ -38,6 +48,9 @@ public class OrderController {
 
     private final OrderService orderService;
     private final ProductService productService; // 주문 등록 폼의 상품 선택 목록 제공용
+
+    // 낙관적 락 충돌 시 사용자에게 보여줄 메시지 - 3개 엔드포인트가 같은 문구를 쓰도록 상수로 통일
+    private static final String OPTIMISTIC_LOCK_MSG = "다른 사용자가 동시에 처리했습니다. 다시 시도해 주세요";
 
     /**
      * 주문 목록 페이지 (GET /orders)
@@ -91,6 +104,12 @@ public class OrderController {
             model.addAttribute("errorMsg", e.getMessage());
             model.addAttribute("products", productService.findAll());
             return "order/create";
+        } catch (ObjectOptimisticLockingFailureException e) {
+            // 같은 상품을 동시에 주문해 재고 갱신이 충돌한 경우 - 트랜잭션은 이미 롤백되어 재고/주문 모두 그대로.
+            // 재고 부족과 같은 방식으로 폼을 다시 그려, 사용자가 최신 재고를 보고 다시 제출하게 한다.
+            model.addAttribute("errorMsg", OPTIMISTIC_LOCK_MSG);
+            model.addAttribute("products", productService.findAll());
+            return "order/create";
         }
 
         // Flash Attribute: 리다이렉트 후 한번만 사용되는 임시 메시지
@@ -136,6 +155,9 @@ public class OrderController {
             redirectAttributes.addFlashAttribute("successMsg", "상태가 변경되었습니다");
         } catch (AccessDeniedException e) {
             redirectAttributes.addFlashAttribute("errorMsg", e.getMessage());
+        } catch (ObjectOptimisticLockingFailureException e) {
+            // 취소 상태로 바꾸면 재고가 복구되므로 여기서도 Product 충돌이 날 수 있다
+            redirectAttributes.addFlashAttribute("errorMsg", OPTIMISTIC_LOCK_MSG);
         }
         return "redirect:/orders/" + id; // 상세 페이지로 리다이렉트
     }
@@ -154,6 +176,9 @@ public class OrderController {
             redirectAttributes.addFlashAttribute("successMsg", "주문이 취소되었습니다");
         } catch (AccessDeniedException | IllegalStateException e) {
             redirectAttributes.addFlashAttribute("errorMsg", e.getMessage());
+        } catch (ObjectOptimisticLockingFailureException e) {
+            // 취소 시 재고 복구(increaseStock)가 다른 주문과 동시에 일어나 충돌한 경우
+            redirectAttributes.addFlashAttribute("errorMsg", OPTIMISTIC_LOCK_MSG);
         }
         return "redirect:/orders/" + id;
     }

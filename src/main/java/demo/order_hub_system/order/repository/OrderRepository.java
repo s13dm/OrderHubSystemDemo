@@ -3,6 +3,7 @@ package demo.order_hub_system.order.repository;
 import demo.order_hub_system.order.entity.Order;
 import demo.order_hub_system.order.entity.OrderStatus;
 import demo.order_hub_system.user.entity.User;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
@@ -25,13 +26,24 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     /**
      * 특정 사용자의 주문 목록을 최신순으로 조회
      * SQL: SELECT * FROM orders WHERE user_id = ? ORDER BY created_at DESC
+     *
+     * @EntityGraph(attributePaths = "user") 를 붙인 이유:
+     *   API 응답(OrderResponse)이 order.getUser().getUsername()에 접근한다. user는 LAZY라
+     *   붙이지 않으면 주문마다 User를 조회하는 쿼리가 추가로 나가는 N+1이 된다. 화면(Thymeleaf)은
+     *   지금 username을 쓰지 않지만, 같은 데이터를 한 번에 가져오는 것이라 화면 동작에는 영향이 없다.
+     *   (참고: study/study_20260927_5.md "N+1 주의", study/study_1.md §16)
      */
+    @EntityGraph(attributePaths = "user")
     List<Order> findByUserOrderByCreatedAtDesc(User user);
 
     /**
      * 모든 주문 목록을 최신순으로 조회 (관리자용)
      * SQL: SELECT * FROM orders ORDER BY created_at DESC
+     *
+     * @EntityGraph 사유는 위 findByUserOrderByCreatedAtDesc와 동일. 관리자 전체 목록은 여러 사용자의
+     * 주문이 섞여 있어 fetch join 없이는 N+1이 사용자 수만큼 그대로 드러난다.
      */
+    @EntityGraph(attributePaths = "user")
     List<Order> findAllByOrderByCreatedAtDesc();
 
     /**

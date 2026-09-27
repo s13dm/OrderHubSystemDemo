@@ -4,7 +4,7 @@
 > 구현 전에 이 문서를 먼저 합의하고, 구현하면서 달라지는 부분은 이 문서를 먼저 고칩니다.
 > 개념 배경: `study/study_20260927_2.md`
 >
-> 작성일: 2026-09-27 · 상태: **초안 v0.1** — 1단계(공통 예외 처리 · Security JSON · CSRF 쿠키)는 구현 완료, 인증 API(`me`/`register`/`login`/`logout`, 2-1단계)와 상품 API(`GET/POST /api/products`, 2-2단계)는 구현됨, 나머지 엔드포인트는 2단계에서 구현
+> 작성일: 2026-09-27 · 상태: **초안 v0.1** — 1단계(공통 예외 처리 · Security JSON · CSRF 쿠키)는 구현 완료, 인증 API(2-1단계), 상품 API(2-2단계), 주문 API(2-3단계)는 구현됨. 남은 것은 대시보드 API(2-4단계)
 
 ---
 
@@ -178,10 +178,10 @@
 
 ### 5-3. 주문
 
-#### `GET /api/orders`
+#### `GET /api/orders` ✅ 구현됨 (2-3단계)
 - 200 → `OrderResponse[]` (최신순. ADMIN은 전체, USER는 본인 것만)
 
-#### `POST /api/orders`
+#### `POST /api/orders` ✅ 구현됨 (2-3단계)
 ```json
 // 요청 — ⚠️ price 필드는 받지 않는다 (가격 조작 방지, study/study_4.md). 보내도 무시됨.
 { "productId": 1, "quantity": 2, "orderNote": "문 앞에 두세요" }
@@ -192,12 +192,12 @@
 - 409 `INVALID_STATE`: "재고가 부족합니다 (상품: …, 현재 재고: N개)"
 - 409 `CONCURRENT_MODIFICATION`: 동시 주문 충돌
 
-#### `GET /api/orders/{id}`
+#### `GET /api/orders/{id}` ✅ 구현됨 (2-3단계)
 - 200 → `OrderDetailResponse` (주문 + 상태 변경 이력 최신순)
 - 403 `FORBIDDEN`: 타인 주문 ("접근 권한이 없습니다")
 - 404 `NOT_FOUND`
 
-#### `PATCH /api/orders/{id}/status` (ADMIN)
+#### `PATCH /api/orders/{id}/status` (ADMIN) ✅ 구현됨 (2-3단계)
 ```json
 // 요청
 { "status": "PROCESSING" }
@@ -208,7 +208,7 @@
 - 403 `FORBIDDEN`: "관리자만 상태를 변경할 수 있습니다"
 - 404 `NOT_FOUND`, 409 `CONCURRENT_MODIFICATION`
 
-#### `POST /api/orders/{id}/cancel`
+#### `POST /api/orders/{id}/cancel` ✅ 구현됨 (2-3단계)
 - 204 (재고 복구 + 이력 기록)
 - 403 `FORBIDDEN`: 타인 주문
 - 404 `NOT_FOUND`

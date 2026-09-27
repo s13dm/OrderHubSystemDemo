@@ -88,7 +88,7 @@ src/main/java/demo/order_hub_system/
 ├── config/     ApiSecurityConfig(/api/** 체인, @Order(1)), ApiSecurityHandlers, SpaCsrfTokenRequestHandler, CsrfCookieFilter (+ AuthenticationManager/세션 보호 전략/로그아웃 설정), SecurityConfig(화면용, @Order(2)), PasswordEncoderConfig(순환참조 회피용 분리), DataInitializer
 ├── user/       User(Role: USER/ADMIN), UserService(UserDetailsService 구현), AuthController, DashboardController, AuthApiController(/api/auth/** REST), dto/(RegisterRequest, LoginRequest, UserResponse)
 ├── product/    Product(@Version, decreaseStock/increaseStock 도메인 메서드), ProductService, ProductRepository(findByIdForUpdate), ProductApiController(/api/products REST), dto/(ProductCreateRequest, ProductResponse)
-└── order/      Order, OrderStatus, OrderStatusHistory, OrderService, OrderController, dto/(OrderCreateRequest, OrderDetail)
+└── order/      Order, OrderStatus, OrderStatusHistory, OrderService, OrderController, OrderApiController(/api/orders REST), dto/(OrderCreateRequest, OrderDetail, OrderResponse, OrderDetailResponse, OrderStatusChangeRequest)
 ```
 
 - **의존 방향**: `order → product`, `order → user`, `product → user` (product는 order를 모름 — 단방향)
@@ -106,6 +106,7 @@ src/main/java/demo/order_hub_system/
 | `study/study_2.md` | **설계 방법론** (13장) | Rich vs Anemic Domain Model, Race Condition, 스냅샷/비정규화, 트랜잭션 전파(REQUIRED), 도메인 의존 방향, 권한 검사 위치, 재고 전략(즉시차감/예약/후차감), 락 심화, 의존성 디버깅 방법론(Gradle 오프라인 모드 함정), 영속성 컨텍스트(detach/merge), N+1 전략 비교, 데드락 |
 | `study/study_3.md` | **Docker/배포** (12장) | 컨테이너 vs VM, 이미지 vs 컨테이너, 멀티스테이지 빌드, 레이어 캐싱, compose 서비스명 통신, 12-Factor 환경변수 설정, healthcheck + `service_healthy`, volume, 포트 매핑 |
 | `study/study_20260927.md` | **리팩터링 · 중복 취소 버그 · 낙관적 락 충돌 처리** (7장) | 조회 묶기(`getOrderDetail`), 멱등하지 않은 상태 전이 버그, 안내/자동 재시도/비관적 락 비교와 안내 선택 이유, 예외를 컨트롤러에서 잡는 이유, `@MockitoBean` 테스트 |
+| `study/study_20260927_5.md` | **주문 API · N+1 발견/해결/변이 확인 · 상세 응답 설계** (10장) | 스냅샷 필드 재사용, FK id는 공짜라는 사실, N+1 발견→해결→변이 확인, record 상속 불가와 평평한 구조, enum 역직렬화 실패가 400이 되는 경로, 중복 테스트를 넣지 않는 기준 |
 | `study/study_20260927_4.md` | **상품 API · 응답 DTO 매핑 · 권한 검사 위치 · 데이터가 섞인 테스트** (8장) | 노출/비노출 필드 기준, 서비스 vs URL 권한 검사, 201과 Location 생략 이유, id/version 끼워넣기 무시, 위치 기반 테스트 검증의 함정 |
 | `study/study_20260927_3.md` | **인증 API · 세션 고정 공격 · JSON 로그인 직접 구현** (9장) | formLogin이 자동으로 해주던 일, 세션 ID/CSRF 재발급, 사용자 열거 방지, role 끼워넣기 방지, 로그아웃 CSRF, 변이(mutation) 확인 |
 | `study/study_20260927_2.md` | **REST API 설계 · 세션+CSRF+CORS · DTO 분리 · Contract-First** (8장) | HTTP 메서드/상태 코드 선택(401 vs 403, 400 vs 409), 에러 응답 설계, Double Submit Cookie, 프록시로 같은 origin 만들기, 엔티티 직접 반환 문제 |
@@ -135,6 +136,7 @@ src/main/java/demo/order_hub_system/
 - `process_20260927.md` : 가격 조작 취약점 수정 과정 (PR #23)
 - `process_20260927_2.md` : HANDOVER 남은 과제를 PR 4개로 나눠 처리한 과정, 낙관적 락 처리 TDD, 의사결정 기록
 - `process_20260927_3.md` : 프론트/백엔드 분리 0단계(API 계약 설계) 진행 과정과 의사결정
+- `process_20260927_7.md` : 프론트/백엔드 분리 2-3단계(주문 API) — N+1 발견·해결·변이 확인, 테스트 스크립트가 조용히 실패했던 사례
 - `process_20260927_6.md` : 프론트/백엔드 분리 2-2단계(상품 API) — 서비스 권한 검사 유지 증명, 테스트 정렬 가정 오류와 수정
 - `process_20260927_5.md` : 프론트/백엔드 분리 2-1단계(인증 API) — 세션 고정 방어 구현, 변이 확인, 의사결정
 - `process_20260927_4.md` : 프론트/백엔드 분리 1단계(API 기반 장치) — 임시 컨트롤러 테스트 설계, 겪은 문제 3건과 원인
@@ -158,6 +160,8 @@ src/main/java/demo/order_hub_system/
 | `ProductOptimisticLockTest` | 동시 수정 시 `ObjectOptimisticLockingFailureException` | `em.clear()`로 단일 스레드 재현 |
 | `ProductPessimisticLockTest` | 두 번째 트랜잭션이 잠금 해제까지 대기(≥900ms), 최종 재고 5 | 실제 스레드 2개 + 테스트 전용 헬퍼 빈 |
 | `OrderStatusHistoryNPlusOneTest` | 이력 조회 쿼리 수 == 1 | Hibernate Statistics |
+| `OrderListNPlusOneTest` | 관리자 전체 주문 목록(여러 사용자) 조회 쿼리 수 == 1 (`@EntityGraph` 제거 시 4건으로 재현되는 변이 확인 완료) | Hibernate Statistics |
+| `OrderApiControllerTest` | 목록(USER 본인/ADMIN 전체) / 생성(가격 조작 무시, 재고 부족 409) / 상세(403/404) / 상태변경(403/잘못된 값 400) / 취소(중복 409, 완료 409) | MockMvc + 실제 Security 체인 + H2 |
 | `OrderPriceTamperingTest` | `price=1`을 끼워 보내도 실제 단가(50,000원) 저장 | MockMvc + Security |
 | `OrderServiceTest` | 주문+이력 함께 조회, 이미 취소된 주문 재취소 거부(재고 이중 복구 방지) | Mockito 단위 테스트 |
 | `OrderOptimisticLockHandlingTest` | 낙관적 락 충돌 예외 시 3개 엔드포인트가 500 대신 안내 메시지 전달 (PR #27) | MockMvc + `@MockitoBean OrderService` |
@@ -214,8 +218,9 @@ src/main/java/demo/order_hub_system/
   - [x] 1단계 백엔드 기반 (`claude/api-foundation`): 세분화 예외, `@RestControllerAdvice` + 프레임워크 예외 리졸버, `/api/**` Security 체인(401/403 JSON), CSRF 쿠키, 실제 `GET /api/auth/me` — `process/process_20260927_4.md` (PR #32, 머지 필요. 리뷰 후 임시 컨트롤러를 제거하고 실제 엔드포인트 기반 테스트로 전환)
   - [x] 2-1단계 인증 API (`claude/api-auth`): 로그인/로그아웃/회원가입, 세션 ID·CSRF 토큰 재발급(변이 확인), 검증 실패/깨진 JSON 핸들러, CSRF 검증을 실제 POST API로 이전 — `process/process_20260927_5.md`, `study/study_20260927_3.md` (PR 리뷰/머지 필요)
   - [x] 2-2단계 상품 API (`claude/api-products`): `GET/POST /api/products`, `ProductResponse`, ADMIN 전용 등록(서비스 권한 검사 유지, 변이 확인) — `process/process_20260927_6.md`, `study/study_20260927_4.md` (PR 리뷰/머지 필요)
-  - [ ] 2-3단계 주문 API (`claude/api-orders`): 응답 DTO, LAZY/N+1 주의, 상태 변경 `PATCH`/취소 `POST`, 낙관적 락 409
-  - [ ] 2-4~6단계: 대시보드 API → React 골격 → 화면 → 배포 통합 → Thymeleaf 제거
+  - [x] 2-3단계 주문 API (`claude/api-orders`): 응답 DTO 2종, `@EntityGraph`로 N+1 해결(변이 확인), 상태 변경 `PATCH`/취소 `POST` — `process/process_20260927_7.md`, `study/study_20260927_5.md` (PR 리뷰/머지 필요)
+  - [ ] 2-4단계 대시보드 API (`claude/api-dashboard`): `GET /api/dashboard`
+  - [ ] 3~6단계: React 골격 → 화면 → 배포 통합 → Thymeleaf 제거
 
 **부하 테스트 후속 실험** — 6장 "미실행 후속 실험" 참고
 

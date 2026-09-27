@@ -175,21 +175,21 @@ src/main/java/demo/order_hub_system/
 
 - ⚠️ #21의 `6bfb82d`에는 파일 이동(rename)과 코드 수정이 섞여 있음 — 이미 머지되어 이력만 덜 깔끔할 뿐 결과물엔 문제 없음
 
-**2단계 — HANDOVER 남은 과제 처리 (PR 4개, 머지 대기 — 상세: `process/process_20260927_2.md`)**
+**2단계 — HANDOVER 남은 과제 처리 (PR 4개, 모두 main 머지 완료 — 상세: `process/process_20260927_2.md`)**
 
 | PR | 브랜치 | 내용 |
 |---|---|---|
 | #25 | `claude/repo-cleanup` | `MOBILE_TEST.md` 삭제, `.gitignore`에 `tmp/`·`output/`·`deps.txt` 추가 |
 | #26 | `claude/fix-price-tampering-test` | `OrderPriceTamperingTest`를 테스트 사용자 기준 조회로 변경 |
 | #27 | `claude/optimistic-lock-handling` | 낙관적 락 충돌 안내 메시지 + `OrderOptimisticLockHandlingTest` (Red→Green) |
-| (문서 PR) | `claude/docs-sync` | study_1/2 정정, `study_20260927.md`, `process_20260927_2.md`, `CLAUDE.md` 공백 변경, 이 HANDOVER 갱신 |
+| #28 | `claude/docs-sync` | study_1/2 정정, `study_20260927.md`, `process_20260927_2.md`, `CLAUDE.md` 공백 변경, HANDOVER 갱신 |
 
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
 
 **작업 관련**
-- [ ] PR #25, #26, #27 및 문서 PR 머지 (머지 후 이 문서의 "머지 대기" 표기를 정리)
+- [x] ~~PR #25~#28 머지~~ (모두 완료)
 - [ ] `front/`(`.gitkeep`만 있는 빈 폴더, 미추적) 유지/삭제 결정 — `tmp/`, `output/`, `deps.txt`는 `.gitignore`로 처리됨
 
 **코드 관련**

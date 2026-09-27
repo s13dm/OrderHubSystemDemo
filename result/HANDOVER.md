@@ -77,6 +77,8 @@ git 커밋 순서 기준 (오래된 것 → 최신).
 | 10 | **가격 조작(Price Tampering) 취약점 수정** — DTO에서 `price` 제거, 서버가 `product.getPrice()` 사용 | study_4 |
 | 11 | OrderService 리팩터링 + 중복 취소 버그 수정 (PR #21) | study_20260927 §2~3 |
 | 12 | 낙관적 락 충돌 시 500 대신 안내 메시지 (생성/상태 변경/취소, PR #27) — 자동 재시도는 의도적으로 미적용 | study_20260927 §4 |
+| 13 | 프론트/백엔드 분리 0~1단계: API 명세 확정, 공통 예외 처리(`@RestControllerAdvice`), `/api/**` Security 체인(401/403 JSON), CSRF 쿠키, `GET /api/auth/me` (PR #31, #32) | study_20260927_2, study_20260927_2 §8 |
+| 14 | 프론트/백엔드 분리 2단계: 인증/상품/주문/대시보드 REST API 전체 구현, 세션 고정 방어, N+1 해결(변이 확인 포함) (PR #33~#36) | study_20260927_3~6 |
 
 ---
 
@@ -182,7 +184,7 @@ src/main/java/demo/order_hub_system/
 
 ## 8. 최근 세션 작업 내역 (2026-09-27)
 
-이날 세션은 크게 두 단계였다.
+이날 세션은 크게 세 단계였다.
 
 **1단계 — 리팩터링/문서 이동/HANDOVER (모두 main 머지 완료)**
 
@@ -204,6 +206,23 @@ src/main/java/demo/order_hub_system/
 | #27 | `claude/optimistic-lock-handling` | 낙관적 락 충돌 안내 메시지 + `OrderOptimisticLockHandlingTest` (Red→Green) |
 | #28 | `claude/docs-sync` | study_1/2 정정, `study_20260927.md`, `process_20260927_2.md`, `CLAUDE.md` 공백 변경, HANDOVER 갱신 |
 
+**3단계 — 프론트/백엔드 분리 0~2단계: API 명세 설계 ~ 도메인별 REST API 전환 (PR #29~#36, 모두 main 머지 완료)**
+
+상세 계획·결정 사항은 `result/idea.md`, API 명세는 `result/api-spec.md` 참고.
+
+| PR | 브랜치 | 내용 |
+|---|---|---|
+| #29 | `claude/handover-update` | HANDOVER: PR #25~#28 머지 완료 반영 |
+| #30 | `claude/idea-frontend-separation` | `result/idea.md` 추가 — 프론트/백엔드 분리 아이디어와 단계별 계획 |
+| #31 | `claude/api-contract` | **0단계** API 계약 설계 — `result/api-spec.md`(명세 v0.1), `study_20260927_2.md`, `process_20260927_3.md` |
+| #32 | `claude/api-foundation` | **1단계** `/api/**` 기반 장치 — 세분화 예외(`ResourceNotFoundException`/`DuplicateResourceException`), `@RestControllerAdvice`+프레임워크 예외 리졸버, `/api/**` Security 체인(401/403 JSON), CSRF 쿠키, 실제 `GET /api/auth/me`. *리뷰 반영: 처음엔 테스트 전용 임시 컨트롤러였으나 "버려질 코드/실제 동작 미검증" 지적을 받아 실제 엔드포인트 기반으로 재구성* |
+| #33 | `claude/api-auth` | **2-1단계** 인증 API — 회원가입/로그인/로그아웃, **세션 ID·CSRF 토큰 재발급**(세션 고정 방어, 변이 확인), 사용자 열거 방지 |
+| #34 | `claude/api-products` | **2-2단계** 상품 API — `GET/POST /api/products`, 관리자 검사는 서비스에만 유지(URL 이중 방어 없음, DB role 기준 증명) |
+| #35 | `claude/api-orders` | **2-3단계** 주문 API — 목록/생성/상세/상태변경/취소, `@EntityGraph`로 관리자 목록 N+1 해결(변이 확인) |
+| #36 | `claude/api-dashboard` | **2-4단계** 대시보드 API — `GET /api/dashboard`. **2단계(도메인별 API 전환) 전체 완료** |
+
+- ⚠️ **PR #33부터는 사용자가 GitHub에서 직접 머지함** — `CLAUDE.md` Git 규칙이 "PR로 머지한다" → "PR을 생성한다(직접 메인 브랜치 머지 금지)"로 바뀌어, 이후 세션은 PR 생성까지만 하고 머지는 하지 않는다.
+
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -217,14 +236,16 @@ src/main/java/demo/order_hub_system/
 
 **다음 큰 작업 (구상)**
 - [ ] 프론트/백엔드 분리: 백엔드 `/api/**` REST API화 + `front/`에 React(Vite, TS), 세션 인증 유지 — 결정 사항과 단계별 계획은 `result/idea.md` 참고
-  - [x] 0단계 API 계약 설계: `result/api-spec.md`(명세 초안 v0.1), `study/study_20260927_2.md`, `process/process_20260927_3.md` (PR 리뷰/머지 필요)
-  - [x] 1단계 백엔드 기반 (`claude/api-foundation`): 세분화 예외, `@RestControllerAdvice` + 프레임워크 예외 리졸버, `/api/**` Security 체인(401/403 JSON), CSRF 쿠키, 실제 `GET /api/auth/me` — `process/process_20260927_4.md` (PR #32, 머지 필요. 리뷰 후 임시 컨트롤러를 제거하고 실제 엔드포인트 기반 테스트로 전환)
-  - [x] 2-1단계 인증 API (`claude/api-auth`): 로그인/로그아웃/회원가입, 세션 ID·CSRF 토큰 재발급(변이 확인), 검증 실패/깨진 JSON 핸들러, CSRF 검증을 실제 POST API로 이전 — `process/process_20260927_5.md`, `study/study_20260927_3.md` (PR 리뷰/머지 필요)
-  - [x] 2-2단계 상품 API (`claude/api-products`): `GET/POST /api/products`, `ProductResponse`, ADMIN 전용 등록(서비스 권한 검사 유지, 변이 확인) — `process/process_20260927_6.md`, `study/study_20260927_4.md` (PR 리뷰/머지 필요)
-  - [x] 2-3단계 주문 API (`claude/api-orders`): 응답 DTO 2종, `@EntityGraph`로 N+1 해결(변이 확인), 상태 변경 `PATCH`/취소 `POST` — `process/process_20260927_7.md`, `study/study_20260927_5.md` (PR 리뷰/머지 필요)
-  - [x] 2-4단계 대시보드 API (`claude/api-dashboard`): `GET /api/dashboard`, 403 없는 설계, role은 세션에서 추출 — `process/process_20260927_8.md`, `study/study_20260927_6.md` (PR 리뷰/머지 필요). **2단계(도메인별 API 전환) 전체 완료**
-  - [ ] 3단계 React 프론트 골격 (`claude/front-scaffold`): Vite+TS, `/api` 프록시, fetch 래퍼(CSRF 헤더, 401 처리)
-  - [ ] 4~6단계: 화면 구현 → 배포 통합 → Thymeleaf 제거
+  - [x] 0단계 API 계약 설계 (PR #31): `result/api-spec.md`(명세 v0.1), `study/study_20260927_2.md`, `process/process_20260927_3.md`
+  - [x] 1단계 백엔드 기반 (PR #32): 세분화 예외, `@RestControllerAdvice` + 프레임워크 예외 리졸버, `/api/**` Security 체인(401/403 JSON), CSRF 쿠키, 실제 `GET /api/auth/me` — `process/process_20260927_4.md`
+  - [x] 2-1단계 인증 API (PR #33): 로그인/로그아웃/회원가입, 세션 ID·CSRF 토큰 재발급(변이 확인), 검증 실패/깨진 JSON 핸들러, CSRF 검증을 실제 POST API로 이전 — `process/process_20260927_5.md`, `study/study_20260927_3.md`
+  - [x] 2-2단계 상품 API (PR #34): `GET/POST /api/products`, `ProductResponse`, ADMIN 전용 등록(서비스 권한 검사 유지, 변이 확인) — `process/process_20260927_6.md`, `study/study_20260927_4.md`
+  - [x] 2-3단계 주문 API (PR #35): 응답 DTO 2종, `@EntityGraph`로 N+1 해결(변이 확인), 상태 변경 `PATCH`/취소 `POST` — `process/process_20260927_7.md`, `study/study_20260927_5.md`
+  - [x] 2-4단계 대시보드 API (PR #36): `GET /api/dashboard`, 403 없는 설계, role은 세션에서 추출 — `process/process_20260927_8.md`, `study/study_20260927_6.md`. **2단계(도메인별 API 전환) 전체 완료, 0~2단계 모두 main 머지 완료**
+  - [ ] 3단계 React 프론트 골격 (`claude/front-scaffold`): Vite+TS, `/api` 프록시, fetch 래퍼(CSRF 헤더 자동 첨부, 401 시 로그인 화면 이동)
+  - [ ] 4단계: 화면 구현 (로그인/회원가입 → 주문 목록 → 생성 → 상세/취소 → 상품 → 대시보드)
+  - [ ] 5단계: 배포 통합 (`front/Dockerfile`, `docker-compose`에 nginx 프록시 추가)
+  - [ ] 6단계: 기존 Thymeleaf 컨트롤러/템플릿 제거 (전환 완료 확인 후)
 
 **부하 테스트 후속 실험** — 6장 "미실행 후속 실험" 참고
 
@@ -234,4 +255,4 @@ src/main/java/demo/order_hub_system/
 
 - 코드: 한국어 상세 주석("왜"까지), 버그 수정 시 수정 전/후 + 참고 문서 링크, 회귀 테스트 필수
 - 문서: 개념 정리 → `study/study_yyyymmdd.md`, 작업 과정 → `process/process_yyyymmdd.md` (기존 순번 파일은 유지)
-- Git: `main` 직접 커밋 금지, `claude/<작업>` 브랜치 + PR, 한국어 커밋 메시지, 성격별 커밋 분리, 커밋 전 테스트 실행, 산출물 커밋 금지
+- Git: `main` 직접 커밋 금지, `claude/<작업>` 브랜치 + PR **생성까지만** (2026-09-27 세션 중 규칙 변경 — **직접 메인 브랜치 머지 금지**, 머지는 사용자가 GitHub에서 직접 함), 한국어 커밋 메시지, 성격별 커밋 분리, 커밋 전 테스트 실행, 산출물 커밋 금지

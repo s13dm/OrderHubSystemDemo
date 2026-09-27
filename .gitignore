@@ -35,3 +35,8 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### 작업 산출물 (커밋 금지, CLAUDE.md 3장) ###
+tmp/
+output/
+deps.txt

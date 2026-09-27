@@ -1,5 +1,6 @@
 package demo.order_hub_system.user.service;
 
+import demo.order_hub_system.common.exception.DuplicateResourceException;
 import demo.order_hub_system.user.dto.RegisterRequest;
 import demo.order_hub_system.user.entity.User;
 import demo.order_hub_system.user.repository.UserRepository;
@@ -70,11 +71,12 @@ public class UserService implements UserDetailsService {
     public void register(RegisterRequest request) {
         // 아이디 중복 검사
         if (userRepository.existsByUsername(request.getUsername())) {
-            throw new IllegalArgumentException("이미 사용 중인 아이디입니다");
+            // 수정 전: IllegalArgumentException(400) → 수정 후: DuplicateResourceException(409, 현재 데이터와 충돌). (참고: study/study_20260927_2.md "에러 응답을 어떻게 설계할까")
+            throw new DuplicateResourceException("이미 사용 중인 아이디입니다");
         }
         // 이메일 중복 검사
         if (userRepository.existsByEmail(request.getEmail())) {
-            throw new IllegalArgumentException("이미 사용 중인 이메일입니다");
+            throw new DuplicateResourceException("이미 사용 중인 이메일입니다");
         }
         // 비밀번호 일치 여부 확인
         if (!request.getPassword().equals(request.getConfirmPassword())) {

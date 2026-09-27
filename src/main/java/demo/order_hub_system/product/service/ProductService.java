@@ -1,5 +1,7 @@
 package demo.order_hub_system.product.service;
 
+import demo.order_hub_system.common.exception.ResourceNotFoundException;
+import demo.order_hub_system.common.exception.DuplicateResourceException;
 import demo.order_hub_system.product.dto.ProductCreateRequest;
 import demo.order_hub_system.product.entity.Product;
 import demo.order_hub_system.product.repository.ProductRepository;
@@ -38,7 +40,8 @@ public class ProductService {
      */
     public Product getProduct(Long id) {
         return productRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("상품을 찾을 수 없습니다"));
+                // 수정 전: IllegalArgumentException → 수정 후: ResourceNotFoundException(404). 하위 호환은 위 OrderService와 같다
+                .orElseThrow(() -> new ResourceNotFoundException("상품을 찾을 수 없습니다"));
     }
 
     /**
@@ -54,7 +57,8 @@ public class ProductService {
             throw new AccessDeniedException("관리자만 상품을 등록할 수 있습니다");
         }
         if (productRepository.existsByName(req.getName())) {
-            throw new IllegalArgumentException("이미 등록된 상품명입니다");
+            // 수정 전: IllegalArgumentException(400) → 수정 후: DuplicateResourceException(409, 현재 데이터와 충돌)
+            throw new DuplicateResourceException("이미 등록된 상품명입니다");
         }
 
         Product product = Product.builder()
@@ -90,6 +94,6 @@ public class ProductService {
 
     private User findUser(String username) {
         return userRepository.findByUsername(username)
-                .orElseThrow(() -> new IllegalArgumentException("사용자를 찾을 수 없습니다"));
+                .orElseThrow(() -> new ResourceNotFoundException("사용자를 찾을 수 없습니다"));
     }
 }

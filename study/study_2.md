@@ -82,7 +82,10 @@ private Long version;
 Optional<Product> findById(Long id);
 ```
 
-> ⚠️ **이 프로젝트의 현재 상태**: `OrderHubSystemDemo`의 `Product.decreaseStock()`은 위와 같은 락 처리를 하지 않은 **학습용 단순 구현**입니다. 실제로는 두 사용자가 정확히 같은 순간에 마지막 재고를 주문하면 오버셀링이 발생할 수 있습니다. 재고 정합성이 중요한 실서비스라면 낙관적 락(`@Version`) 또는 비관적 락을 반드시 추가해야 합니다.
+> ✅ **이 프로젝트의 현재 상태**: 처음에는 `Product.decreaseStock()`에 락 처리가 없는 **학습용 단순 구현**이었지만(두 사용자가 같은 순간에 마지막 재고를 주문하면 오버셀링 가능),
+> 이후 `Product`에 낙관적 락(`@Version`)을 적용했고 비관적 락용 `findByIdForUpdate`도 구현해 두었습니다. (§8, §12 참고)
+> 현재 주문 흐름(`ProductService.decreaseStock`/`increaseStock`)은 **낙관적 락**으로 동작하며,
+> 충돌 시 컨트롤러가 "다시 시도해 주세요" 안내를 보여줍니다. (참고: `study/study_20260927.md` "낙관적 락 충돌, 어떻게 처리할까")
 
 ---
 

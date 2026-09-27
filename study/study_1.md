@@ -99,12 +99,17 @@ public void run(String... args) { ... }
 // OrderService.java
 Order order = Order.builder()
         .user(user)
-        .productName(req.getProductName())
+        .product(product)
+        .productName(product.getName())   // 주문 시점 상품명 스냅샷
         .quantity(req.getQuantity())
-        .price(req.getPrice())
+        .price(product.getPrice())        // 서버가 조회한 실제 단가 (클라이언트 입력 X)
         .status(OrderStatus.PENDING)
         .build();
 ```
+
+> 🔄 **최신 코드 기준으로 수정됨**: 예전에는 `req.getProductName()`/`req.getPrice()`처럼 요청 DTO 값을 그대로 저장했지만,
+> 재고 관리 도입 후 상품은 `productId`로 선택하고, 가격 조작 취약점 수정 후 가격은 항상 `product.getPrice()`를 쓴다.
+> (참고: `study/study_4.md` "가격 조작(Price Tampering) 취약점")
 
 - 생성자에 파라미터를 여러 개 나열하는 대신, `.필드명(값)`을 체이닝하여 **어떤 값이 어떤 필드인지 가독성 있게** 객체를 생성.
 - Lombok의 `@Builder`가 이 코드를 자동 생성해줌 (아래 2장 참고).
@@ -356,17 +361,16 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 @Data
 public class OrderCreateRequest {
 
-    @NotBlank(message = "상품명을 입력해주세요")     // null, "", "  " 모두 거부
-    @Size(max = 200, message = "상품명은 200자 이하여야 합니다")
-    private String productName;
+    @NotNull(message = "상품을 선택해주세요")        // 선택 값(id)은 @NotNull
+    private Long productId;
 
     @NotNull(message = "수량을 입력해주세요")        // 문자열이 아닌 타입은 @NotNull
     @Min(value = 1, message = "수량은 1 이상이어야 합니다")
     private Integer quantity;
 
-    @NotNull
-    @DecimalMin(value = "0.01", message = "가격은 0보다 커야 합니다")  // BigDecimal 최솟값
-    private BigDecimal price;
+    @Size(max = 500, message = "비고는 500자 이하여야 합니다")  // 선택 입력 - 입력했을 때만 길이 제한
+    private String orderNote;
+    // ※ price 필드는 가격 조작 취약점 수정으로 제거됨 (study/study_4.md 참고)
 }
 ```
 
@@ -672,12 +676,20 @@ private void recordStatusHistory(Order order, OrderStatus fromStatus, OrderStatu
 ### 13-3. 기존 권한 검사 메서드를 재사용해서 새 조회 기능 만들기
 
 ```java
-// 이미 있던 getOrder()를 그대로 활용
-public List<OrderStatusHistory> getStatusHistory(Long id, String username) {
+// 이미 있던 getOrder()를 그대로 활용 - 주문과 이력을 한 번에 묶어 반환
+@Transactional(readOnly = true)
+public OrderDetail getOrderDetail(Long id, String username) {
     Order order = getOrder(id, username);  // "본인 것 or ADMIN"인지 여기서 이미 검증됨
-    return orderStatusHistoryRepository.findByOrderOrderByChangedAtDesc(order);
+    List<OrderStatusHistory> statusHistory =
+            orderStatusHistoryRepository.findByOrderOrderByChangedAtDesc(order);
+    return new OrderDetail(order, statusHistory);   // record: 주문 + 이력을 담는 조회 결과
 }
 ```
+
+> 🔄 **최신 코드 기준으로 수정됨**: 예전에는 `getStatusHistory()`를 따로 두고 컨트롤러가 `getOrder()`와 두 번 호출했다.
+> 그러면 권한 검사·사용자 조회가 두 번 일어나고 두 호출이 서로 다른 트랜잭션이 된다.
+> 지금은 `getOrderDetail()` 하나가 **한 트랜잭션 안에서** 주문과 이력을 함께 조회한다.
+> (참고: `study/study_20260927.md` "OrderService 리팩터링")
 
 - 💡 새 기능(이력 조회)을 만들 때 권한 검사 코드를 또 짜지 않고, **이미 검증된 조회 메서드(`getOrder`)를 내부적으로 호출**해서 재사용 — 같은 검증 로직이 여러 군데 흩어지는 것을 방지.
 
@@ -708,9 +720,9 @@ public List<OrderStatusHistory> getStatusHistory(Long id, String username) {
 
 [주문 상세 조회]
     OrderController.detail()
-        → orderService.getOrder(id, username)         // 1) 권한 검사 + 주문 조회
-        → orderService.getStatusHistory(id, username)  // 2) 같은 권한검사 재사용 + 이력 최신순 조회
-        → model.addAttribute("statusHistory", ...)
+        → orderService.getOrderDetail(id, username)    // 권한 검사 1회 + 주문 + 이력(최신순)을 한 트랜잭션에서 조회
+        → model.addAttribute("order", detail.order())
+        → model.addAttribute("statusHistory", detail.statusHistory())
         → detail.html 에서 th:each 로 타임라인 렌더링
 ```
 

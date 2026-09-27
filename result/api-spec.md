@@ -4,7 +4,7 @@
 > 구현 전에 이 문서를 먼저 합의하고, 구현하면서 달라지는 부분은 이 문서를 먼저 고칩니다.
 > 개념 배경: `study/study_20260927_2.md`
 >
-> 작성일: 2026-09-27 · 상태: **초안 v0.1** — 1단계(공통 예외 처리 · Security JSON · CSRF 쿠키)는 구현 완료, 엔드포인트는 2단계에서 구현
+> 작성일: 2026-09-27 · 상태: **초안 v0.1** — 1단계(공통 예외 처리 · Security JSON · CSRF 쿠키)는 구현 완료, `GET /api/auth/me`만 구현됨, 나머지 엔드포인트는 2단계에서 구현
 
 ---
 
@@ -149,7 +149,7 @@
 - 400 `BAD_REQUEST`: "비밀번호가 일치하지 않습니다"
 - 409 `DUPLICATE`: "이미 사용 중인 아이디입니다" / "이미 사용 중인 이메일입니다"
 
-#### `GET /api/auth/me`
+#### `GET /api/auth/me` ✅ 구현됨 (1단계)
 - 200 → `UserResponse`
 - 401 `UNAUTHENTICATED` (앱 시작 시 로그인 여부 확인 + CSRF 쿠키 확보용)
 
@@ -289,7 +289,7 @@
 
 ## 7. 백엔드 구현 메모
 
-1. **[구현됨 · 1단계]** **예외 → 상태 코드는 `@RestControllerAdvice` 한 곳에서.** 지금 컨트롤러마다 있는 `try-catch`(낙관적 락 catch 3곳 포함)를 대체한다.
+1. **[구현됨 · 1단계, 검증 실패/깨진 JSON 400은 2-1단계]** **예외 → 상태 코드는 `@RestControllerAdvice` 한 곳에서.** 지금 컨트롤러마다 있는 `try-catch`(낙관적 락 catch 3곳 포함)를 대체한다.
 2. **[구현됨 · 1단계]** **세분화된 예외를 추가하되 기존 예외를 상속**한다:
    ```java
    public class ResourceNotFoundException extends IllegalArgumentException { ... }   // → 404

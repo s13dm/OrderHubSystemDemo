@@ -107,7 +107,7 @@
 - 상품 생성이 ADMIN 전용인지 등 권한 규칙을 코드에서 확인해 명세에 반영
 
 ### 1단계. 백엔드 기반 (인증 + 공통 처리) — `claude/api-foundation`
-- ✅ **진행됨** — 기록: `process/process_20260927_4.md`, 개념: `study/study_20260927_2.md` §8 (로그인/세션 ID 갱신 확인은 API가 생기는 2-1단계로 이동)
+- ✅ **진행됨** — 기록: `process/process_20260927_4.md`, 개념: `study/study_20260927_2.md` §8 (로그인/세션 ID 갱신 확인, 검증 실패 핸들러는 API가 생기는 2-1단계로 이동. 리뷰 후 임시 컨트롤러 대신 실제 `GET /api/auth/me`로 검증하도록 변경)
 - `@RestControllerAdvice` 공통 예외 처리
 - Security JSON 응답(401/403), 로그인/로그아웃 JSON
 - CSRF 쿠키 방식 설정 + 기존 Thymeleaf 화면이 깨지지 않는지 확인

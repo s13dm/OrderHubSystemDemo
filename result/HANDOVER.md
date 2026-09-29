@@ -4,7 +4,7 @@
 > 지금까지의 기능 구현 · 학습 문서(`study/`) · 작업 기록(`process/`) · 남은 과제를 한 곳에 요약한 문서입니다.
 > 자세한 내용은 각 섹션에 적힌 원본 문서를 참고하세요.
 >
-> 작성일: 2026-09-27
+> 작성일: 2026-09-27 (최종 갱신: 2026-09-29)
 
 ---
 
@@ -282,7 +282,7 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
   - [x] 2-3단계 주문 API (PR #35): 응답 DTO 2종, `@EntityGraph`로 N+1 해결(변이 확인), 상태 변경 `PATCH`/취소 `POST` — `process/process_20260927_7.md`, `study/study_20260927_5.md`
   - [x] 2-4단계 대시보드 API (PR #36): `GET /api/dashboard`, 403 없는 설계, role은 세션에서 추출 — `process/process_20260927_8.md`, `study/study_20260927_6.md`. **2단계(도메인별 API 전환) 전체 완료, 0~2단계 모두 main 머지 완료**
   - [x] 3단계 React 프론트 골격 (PR #39, #40): Vite+TS, `/api` 프록시, fetch 래퍼(CSRF 헤더 자동 첨부, 401 처리), `AuthContext`/`RequireAuth`, 실동작 로그인+홈 화면 — `process/process_20260927_9.md`, `study/study_20260927_7.md`. 실제 로그인~로그아웃 흐름을 브라우저로 확인 완료
-  - [ ] 4단계: 화면 구현 (로그인/회원가입 → 주문 목록 → 생성 → 상세/취소 → 상품 → 대시보드)
+  - [ ] 4단계: 화면 구현 (로그인 ✅ 3단계 완료 / 회원가입 ✅ 완료 → 주문 목록 → 생성 → 상세/취소 → 상품 → 대시보드) — `study/study_register-screen-flash-and-field-errors.md`, `process/process_front-register-screen.md`
   - [ ] 5단계: 배포 통합 (`front/Dockerfile`, `docker-compose`에 nginx 프록시 추가)
   - [ ] 6단계: 기존 Thymeleaf 컨트롤러/템플릿 제거 (전환 완료 확인 후)
 

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 
 /**
@@ -12,8 +12,11 @@ import { useAuth } from '../context/AuthContext'
 export function LoginPage() {
   const { user, isLoading, login, loginError, isLoggingIn } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  // RegisterPage가 가입 성공 후 navigate(state: { registered: true })로 넘겨준 값 - 새로고침하면 사라진다
+  const justRegistered = Boolean((location.state as { registered?: boolean } | null)?.registered)
 
   // 이미 로그인되어 있는데 /login에 들어오면 홈으로 보낸다
   if (!isLoading && user) {
@@ -33,6 +36,7 @@ export function LoginPage() {
   return (
     <main className="page page-narrow">
       <h1>로그인</h1>
+      {justRegistered && <p className="success-text">회원가입이 완료되었습니다! 로그인해주세요</p>}
       <form onSubmit={handleSubmit} className="form">
         <label>
           아이디
@@ -53,6 +57,9 @@ export function LoginPage() {
         </button>
       </form>
       <p className="hint">초기 계정: admin / admin123 (ADMIN), user1 / user123 (USER)</p>
+      <p className="hint">
+        계정이 없으신가요? <Link to="/register">회원가입</Link>
+      </p>
     </main>
   )
 }

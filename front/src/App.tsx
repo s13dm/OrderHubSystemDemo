@@ -3,6 +3,7 @@ import { RequireAuth } from './RequireAuth'
 import { HomePage } from './pages/HomePage'
 import { LoginPage } from './pages/LoginPage'
 import { PlaceholderPage } from './pages/PlaceholderPage'
+import { RegisterPage } from './pages/RegisterPage'
 
 /**
  * 라우팅 골격 — 3단계 시점에는 로그인/홈만 실제로 동작하고, 나머지는 4단계에서 채울 자리다.
@@ -12,6 +13,7 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
       <Route
         path="/"
         element={

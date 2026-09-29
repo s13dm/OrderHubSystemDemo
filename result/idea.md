@@ -128,8 +128,9 @@
 - React Router(라우팅), TanStack Query(서버 상태) 권장
 
 ### 4단계. 화면 구현 (기능별 PR)
-- 로그인/회원가입 → 주문 목록 → 주문 생성(예상 금액은 참고용 표시) → 주문 상세(이력 타임라인, 취소/관리자 상태 변경) → 상품 목록/생성 → 대시보드
+- 로그인(3단계 완료) → **회원가입 ✅ 완료** → 주문 목록 → 주문 생성(예상 금액은 참고용 표시) → 주문 상세(이력 타임라인, 취소/관리자 상태 변경) → 상품 목록/생성 → 대시보드
 - 409(낙관적 락 충돌 등)는 서버 메시지를 그대로 표시
+- 회원가입: 개념 `study/study_register-screen-flash-and-field-errors.md`, 기록 `process/process_front-register-screen.md`
 
 ### 5단계. 배포 통합 — `claude/front-deploy`
 - `front/Dockerfile` (멀티스테이지: 빌드 → nginx), `docker-compose`에 front 서비스 추가

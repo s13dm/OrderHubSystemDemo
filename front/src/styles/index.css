@@ -91,6 +91,15 @@ button:disabled {
   color: var(--danger);
 }
 
+.field-error {
+  color: var(--danger);
+  font-size: 0.8rem;
+}
+
+.success-text {
+  color: #4caf50;
+}
+
 .hint {
   color: var(--muted);
   font-size: 0.85rem;

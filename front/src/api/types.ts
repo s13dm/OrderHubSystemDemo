@@ -9,6 +9,14 @@ export interface UserResponse {
   role: Role
 }
 
+// POST /api/auth/register 요청 본문 - 백엔드 RegisterRequest와 필드를 맞춘다 (role 없음)
+export interface RegisterPayload {
+  username: string
+  email: string
+  password: string
+  confirmPassword: string
+}
+
 export interface OrderStats {
   total: number
   pending: number

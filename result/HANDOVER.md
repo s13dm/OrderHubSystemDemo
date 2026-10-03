@@ -262,6 +262,12 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 
 상세: `process/process_20260927_9.md`, 개념: `study/study_20260927_7.md`
 
+**5단계 — 로컬 MySQL 접속 오류 수정 (PR #43)**
+
+| PR | 브랜치 | 내용 |
+|---|---|---|
+| #43 | `claude/fix-local-mysql-public-key-retrieval` | `./gradlew bootRun`으로 로컬 실행 시 `Public Key Retrieval is not allowed`로 DB 커넥션이 실패하던 문제 수정 — `application.yaml`에 `allowPublicKeyRetrieval=true` 추가(도커 설정엔 이미 있었으나 로컬 설정에만 누락). `study/study_3.md`에 원인/해결 섹션(12장) 추가 + 11장 예시 코드를 실제 `docker-compose.yml`과 동기화 |
+
 ---
 
 ## 9. 남은 과제 / 알려진 이슈

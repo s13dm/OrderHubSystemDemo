@@ -274,23 +274,30 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 
 **작업 관련**
 - [x] ~~PR #25~#28 머지~~ (모두 완료)
-- [ ] `front/`(`.gitkeep`만 있는 빈 폴더, 미추적) 유지/삭제 결정 — `tmp/`, `output/`, `deps.txt`는 `.gitignore`로 처리됨
 
 **코드 관련**
 - [ ] 낙관적 락 충돌 처리는 **안내 메시지만** 적용됨. 충돌이 잦다고 확인되면 자동 재시도(새 트랜잭션·멱등성 고려) 또는 비관적 락(`findByIdForUpdate`) 전환을 검토 (`study/study_20260927.md` §4)
 
-**다음 큰 작업 (구상)**
-- [ ] 프론트/백엔드 분리: 백엔드 `/api/**` REST API화 + `front/`에 React(Vite, TS), 세션 인증 유지 — 결정 사항과 단계별 계획은 `result/idea.md` 참고
-  - [x] 0단계 API 계약 설계 (PR #31): `result/api-spec.md`(명세 v0.1), `study/study_20260927_2.md`, `process/process_20260927_3.md`
-  - [x] 1단계 백엔드 기반 (PR #32): 세분화 예외, `@RestControllerAdvice` + 프레임워크 예외 리졸버, `/api/**` Security 체인(401/403 JSON), CSRF 쿠키, 실제 `GET /api/auth/me` — `process/process_20260927_4.md`
-  - [x] 2-1단계 인증 API (PR #33): 로그인/로그아웃/회원가입, 세션 ID·CSRF 토큰 재발급(변이 확인), 검증 실패/깨진 JSON 핸들러, CSRF 검증을 실제 POST API로 이전 — `process/process_20260927_5.md`, `study/study_20260927_3.md`
-  - [x] 2-2단계 상품 API (PR #34): `GET/POST /api/products`, `ProductResponse`, ADMIN 전용 등록(서비스 권한 검사 유지, 변이 확인) — `process/process_20260927_6.md`, `study/study_20260927_4.md`
-  - [x] 2-3단계 주문 API (PR #35): 응답 DTO 2종, `@EntityGraph`로 N+1 해결(변이 확인), 상태 변경 `PATCH`/취소 `POST` — `process/process_20260927_7.md`, `study/study_20260927_5.md`
-  - [x] 2-4단계 대시보드 API (PR #36): `GET /api/dashboard`, 403 없는 설계, role은 세션에서 추출 — `process/process_20260927_8.md`, `study/study_20260927_6.md`. **2단계(도메인별 API 전환) 전체 완료, 0~2단계 모두 main 머지 완료**
-  - [x] 3단계 React 프론트 골격 (PR #39, #40): Vite+TS, `/api` 프록시, fetch 래퍼(CSRF 헤더 자동 첨부, 401 처리), `AuthContext`/`RequireAuth`, 실동작 로그인+홈 화면 — `process/process_20260927_9.md`, `study/study_20260927_7.md`. 실제 로그인~로그아웃 흐름을 브라우저로 확인 완료
-  - [ ] 4단계: 화면 구현 (로그인 ✅ 3단계 완료 / 회원가입 ✅ 완료 → 주문 목록 → 생성 → 상세/취소 → 상품 → 대시보드) — `study/study_register-screen-flash-and-field-errors.md`, `process/process_front-register-screen.md`
-  - [ ] 5단계: 배포 통합 (`front/Dockerfile`, `docker-compose`에 nginx 프록시 추가)
-  - [ ] 6단계: 기존 Thymeleaf 컨트롤러/템플릿 제거 (전환 완료 확인 후)
+**⛔ 2026-10-03 결정: 프론트/백엔드 분리(React) 작업 중단, 화면 작업은 Thymeleaf로 복귀**
+
+- 사용자 결정: "리액트로 실행 안 하고 앞으로 타임리프에 수정하는 걸로 하자 — 리액트는 테스트하기 힘드네"
+- **이유**: React 쪽 화면은 `npm run dev` 서버를 띄워 브라우저로 직접 확인해야 검증이 되는데, 기존 Thymeleaf 화면(서버 재시작만으로 바로 확인 가능)에 비해 테스트/검증 사이클이 번거로움
+- **범위**: 아래 0~3단계(PR #29~#42)는 이미 main에 머지되어 있으므로 **코드는 그대로 둔다** (롤백/삭제하지 않음). 다만 **앞으로 새 화면 기능은 `front/`(React)에 추가하지 않고, 기존 Thymeleaf 컨트롤러/템플릿(`src/main/resources/templates/`, 화면용 `*Controller`)에 직접 구현한다.**
+- 아래 4~6단계(화면 구현/배포 통합/Thymeleaf 제거)는 **더 이상 진행하지 않음** — 취소선으로 표시
+
+**프론트/백엔드 분리 작업 이력 (중단됨, 기록용)** — 결정 사항과 단계별 계획은 `result/idea.md` 참고
+- [x] 0단계 API 계약 설계 (PR #31): `result/api-spec.md`(명세 v0.1), `study/study_20260927_2.md`, `process/process_20260927_3.md`
+- [x] 1단계 백엔드 기반 (PR #32): 세분화 예외, `@RestControllerAdvice` + 프레임워크 예외 리졸버, `/api/**` Security 체인(401/403 JSON), CSRF 쿠키, 실제 `GET /api/auth/me` — `process/process_20260927_4.md`
+- [x] 2-1단계 인증 API (PR #33): 로그인/로그아웃/회원가입, 세션 ID·CSRF 토큰 재발급(변이 확인), 검증 실패/깨진 JSON 핸들러, CSRF 검증을 실제 POST API로 이전 — `process/process_20260927_5.md`, `study/study_20260927_3.md`
+- [x] 2-2단계 상품 API (PR #34): `GET/POST /api/products`, `ProductResponse`, ADMIN 전용 등록(서비스 권한 검사 유지, 변이 확인) — `process/process_20260927_6.md`, `study/study_20260927_4.md`
+- [x] 2-3단계 주문 API (PR #35): 응답 DTO 2종, `@EntityGraph`로 N+1 해결(변이 확인), 상태 변경 `PATCH`/취소 `POST` — `process/process_20260927_7.md`, `study/study_20260927_5.md`
+- [x] 2-4단계 대시보드 API (PR #36): `GET /api/dashboard`, 403 없는 설계, role은 세션에서 추출 — `process/process_20260927_8.md`, `study/study_20260927_6.md`
+- [x] 3단계 React 프론트 골격 + 로그인/회원가입 화면 (PR #39, #40, #41, #42): Vite+TS, `/api` 프록시, fetch 래퍼(CSRF 헤더 자동 첨부, 401 처리), `AuthContext`/`RequireAuth`, 실동작 로그인+회원가입+홈 화면 — `process/process_20260927_9.md`, `study/study_20260927_7.md`, `study/study_register-screen-flash-and-field-errors.md`
+- ~~4단계: 화면 구현 (주문 목록 → 생성 → 상세/취소 → 상품 → 대시보드)~~ — **중단, 대신 Thymeleaf로 구현**
+- ~~5단계: 배포 통합 (`front/Dockerfile`, nginx 프록시)~~ — **중단**
+- ~~6단계: 기존 Thymeleaf 컨트롤러/템플릿 제거~~ — **중단 (오히려 Thymeleaf를 계속 쓰기로 함)**
+
+**다음 작업**: 주문 목록/생성/상세·취소, 상품, 대시보드 등 남은 화면 기능은 **기존 Thymeleaf 템플릿(`OrderController`, `ProductController` 등 화면용 컨트롤러 + `templates/`)**에 직접 추가/수정하는 방식으로 진행
 
 **부하 테스트 후속 실험** — 6장 "미실행 후속 실험" 참고
 

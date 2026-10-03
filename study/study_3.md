@@ -20,7 +20,8 @@
 9. [Healthcheck와 시작 순서 제어](#9-healthcheck와-시작-순서-제어)
 10. [Volume — 컨테이너를 지워도 남는 데이터](#10-volume--컨테이너를-지워도-남는-데이터)
 11. [이 프로젝트에 실제 적용한 전체 구성](#11-이-프로젝트에-실제-적용한-전체-구성)
-12. [✅ 이해도 점검 체크리스트](#12-이해도-점검-체크리스트)
+12. [MySQL 8 "Public Key Retrieval is not allowed" 에러](#12-mysql-8-public-key-retrieval-is-not-allowed-에러)
+13. [✅ 이해도 점검 체크리스트](#13-이해도-점검-체크리스트)
 
 ---
 
@@ -283,7 +284,7 @@ services:
     ports:
       - "8082:8082"
     environment:
-      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/orderdb?useSSL=false&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/orderdb?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: 1234
       SPRING_JPA_HIBERNATE_DDL_AUTO: create
@@ -321,7 +322,43 @@ loadtest
 
 ---
 
-## 12. ✅ 이해도 점검 체크리스트
+## 12. MySQL 8 "Public Key Retrieval is not allowed" 에러
+
+### 배경/문제
+
+로컬에서 `./gradlew bootRun`으로 앱을 띄우면 다음과 같은 에러로 DB 커넥션 자체가 실패할 수 있습니다.
+
+```
+org.hibernate.exception.JDBCConnectionException: Unable to obtain isolated JDBC connection [Public Key Retrieval is not allowed]
+Caused by: java.sql.SQLNonTransientConnectionException: Public Key Retrieval is not allowed
+    at com.mysql.cj.jdbc.exceptions.SQLError.createSQLException(...)
+    ...
+```
+
+### 원인
+
+MySQL 8부터 기본 인증 방식이 `caching_sha2_password`로 바뀌었습니다. 이 방식은 클라이언트가 보낸 비밀번호를 서버가 검증할 때, **서버의 RSA 공개키로 암호화해서 보내야** 합니다. 그런데 우리 연결 문자열은 `useSSL=false`(암호화 안 된 연결)를 쓰고 있어서, 드라이버가 "암호화되지 않은 채널로 공개키를 주고받는 건 위험할 수 있다"고 보고 **기본적으로 이 요청을 차단**합니다. 그 결과 커넥션 자체가 맺어지지 못하고 위 예외가 발생합니다.
+
+> 💡 **왜 Docker에서는 안 겪었나**: `docker-compose.yml`의 `app` 서비스는 처음부터 `SPRING_DATASOURCE_URL` 환경변수에 `allowPublicKeyRetrieval=true`를 포함해서 만들었기 때문입니다(8장 "환경변수로 설정 주입" 참고). 반면 로컬 실행(`./gradlew bootRun`)은 `src/main/resources/application.yaml`의 값을 그대로 쓰는데, 거기엔 이 옵션이 빠져 있어서 **같은 원인의 에러가 로컬에서만 뒤늦게 재발**했습니다.
+
+### 해결 방법
+
+JDBC URL에 `allowPublicKeyRetrieval=true`를 추가해서, 드라이버가 서버의 RSA 공개키를 요청하는 것을 명시적으로 허용합니다.
+
+```yaml
+# src/main/resources/application.yaml
+url: jdbc:mysql://localhost:3306/orderdb?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+```
+
+> ⚠️ **운영 환경이라면 다른 선택을 해야 함**: `allowPublicKeyRetrieval=true` + `useSSL=false` 조합은 "암호화되지 않은 채널로 공개키 요청을 허용한다"는 뜻이라, 로컬/사내망처럼 네트워크를 신뢰할 수 있는 개발 환경에서만 쓰는 게 적절합니다. 운영 환경에서는 `useSSL=true`(또는 `sslMode=REQUIRED`)로 연결 자체를 암호화하는 게 정석입니다 — 그러면 공개키 교환도 이미 암호화된 채널 안에서 이뤄지므로 이 옵션이 따로 필요 없습니다.
+
+### 테스트로 검증
+
+이 설정은 "로컬 MySQL(비-SSL, `caching_sha2_password`)로의 JDBC 커넥션 성립 여부"에 관한 인프라 설정값이라, `./gradlew test`가 쓰는 테스트 환경(H2 인메모리, `src/test/resources/application.yaml`)에는 영향이 없고 자동화된 회귀 테스트로 재현하기도 어렵습니다(CI에 비-SSL MySQL 8 컨테이너를 별도로 띄워야 함). 대신 `./gradlew bootRun`으로 로컬 MySQL에 실제 접속해 `HikariPool-1 - Start completed` 로그가 뜨는지로 수동 검증했습니다.
+
+---
+
+## 13. ✅ 이해도 점검 체크리스트
 
 - [ ] 컨테이너가 "내 컴퓨터에서만 되는" 문제를 어떻게 해결하는지 설명할 수 있는가?
 - [ ] 이미지와 컨테이너의 관계를 클래스/인스턴스에 비유해서 설명할 수 있는가?
@@ -333,6 +370,7 @@ loadtest
 - [ ] `depends_on`만으로는 부족하고 `healthcheck` + `condition: service_healthy`가 왜 추가로 필요한지 설명할 수 있는가?
 - [ ] `docker compose down`과 `docker compose down -v`의 차이를 설명할 수 있는가?
 - [ ] `ports`의 `"3307:3306"`에서 어느 쪽이 호스트고 어느 쪽이 컨테이너인지, 컨테이너 간 통신엔 왜 이 매핑이 안 쓰이는지 설명할 수 있는가?
+- [ ] `allowPublicKeyRetrieval=true`가 왜 필요한지(`caching_sha2_password` + 비-SSL 연결), 운영 환경에서는 왜 대신 `useSSL=true`를 써야 하는지 설명할 수 있는가?
 
 ---
 

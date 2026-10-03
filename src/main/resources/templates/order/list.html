@@ -65,6 +65,30 @@
 
         .empty { text-align: center; padding: 4rem 2rem; color: #4b5563; }
         .empty p { margin-top: 0.5rem; font-size: 0.875rem; }
+
+        .search-form {
+            display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem;
+            background: #111; border: 1px solid #1f1f1f; border-radius: 12px;
+            padding: 1.25rem; margin-bottom: 1.5rem;
+        }
+        .search-field { display: flex; flex-direction: column; gap: 0.375rem; }
+        .search-field label { font-size: 0.75rem; color: #6b7280; }
+        .search-field input {
+            background: #0a0a0a; border: 1px solid #2a2a2a; border-radius: 8px;
+            padding: 0.5rem 0.75rem; color: #e0e0e0; font-size: 0.875rem;
+        }
+        .search-field input:focus { outline: none; border-color: #6366f1; }
+        .search-actions { display: flex; gap: 0.5rem; }
+        .btn-secondary {
+            padding: 0.5rem 1rem; background: transparent; border: 1px solid #3f3f3f;
+            border-radius: 8px; color: #9ca3af; font-size: 0.875rem; text-decoration: none; transition: all 0.2s;
+        }
+        .btn-secondary:hover { border-color: #6366f1; color: #6366f1; }
+        .btn-search {
+            padding: 0.5rem 1.25rem; background: #6366f1; color: #fff; border: none;
+            border-radius: 8px; font-size: 0.875rem; font-weight: 600; cursor: pointer; transition: background 0.2s;
+        }
+        .btn-search:hover { background: #5254cc; }
     </style>
 </head>
 <body>
@@ -91,10 +115,36 @@
     <div th:if="${successMsg}" class="alert alert-success" th:text="${successMsg}"></div>
     <div th:if="${errorMsg}"   class="alert alert-error"   th:text="${errorMsg}"></div>
 
+    <!--
+        주문 검색 폼 - GET 방식으로 /orders에 그대로 제출 (POST가 아니므로 CSRF 토큰 불필요)
+        th:value로 현재 검색 조건을 입력란에 그대로 유지시켜, 검색 후에도 "무엇으로 검색했는지" 알 수 있게 한다.
+        (참고: study/study_order-list-search-by-name-and-date-range.md)
+    -->
+    <form class="search-form" th:action="@{/orders}" method="get">
+        <div class="search-field">
+            <label for="productName">상품명</label>
+            <input type="text" id="productName" name="productName" placeholder="상품명으로 검색"
+                   th:value="${productName}">
+        </div>
+        <div class="search-field">
+            <label for="startDate">주문일 시작</label>
+            <input type="date" id="startDate" name="startDate" th:value="${startDate}">
+        </div>
+        <div class="search-field">
+            <label for="endDate">주문일 종료</label>
+            <input type="date" id="endDate" name="endDate" th:value="${endDate}">
+        </div>
+        <div class="search-actions">
+            <button type="submit" class="btn-search">검색</button>
+            <a th:href="@{/orders}" class="btn-secondary">초기화</a>
+        </div>
+    </form>
+
     <div class="table-wrap">
         <div th:if="${#lists.isEmpty(orders)}" class="empty">
             <div style="font-size:2rem;">📦</div>
-            <p>아직 주문이 없습니다</p>
+            <p th:if="${productName == null and startDate == null and endDate == null}">아직 주문이 없습니다</p>
+            <p th:unless="${productName == null and startDate == null and endDate == null}">검색 조건에 맞는 주문이 없습니다</p>
         </div>
         <table th:unless="${#lists.isEmpty(orders)}">
             <thead>

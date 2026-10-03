@@ -268,6 +268,18 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 |---|---|---|
 | #43 | `claude/fix-local-mysql-public-key-retrieval` | `./gradlew bootRun`으로 로컬 실행 시 `Public Key Retrieval is not allowed`로 DB 커넥션이 실패하던 문제 수정 — `application.yaml`에 `allowPublicKeyRetrieval=true` 추가(도커 설정엔 이미 있었으나 로컬 설정에만 누락). `study/study_3.md`에 원인/해결 섹션(12장) 추가 + 11장 예시 코드를 실제 `docker-compose.yml`과 동기화 |
 
+**⛔ 2026-10-03 결정: 프론트/백엔드 분리(React) 작업 중단, 화면 작업은 Thymeleaf로 복귀 (PR #45)**
+
+- 사용자 결정: "리액트로 실행 안 하고 앞으로 타임리프에 수정하는걸로 하자 — 리액트는 테스트하기 힘드네"
+- 이유/범위/영향받는 로드맵 항목은 PR #45(`claude/handover-update-4`, 아직 main 미반영이면 먼저 확인) 참고
+- ⚠️ 이 PR은 원래 PR #44로 반영하려 했으나, 커밋을 추가로 푸시하기 전에 #44가 먼저 머지되어 버려 내용이 누락되었다 — 같은 브랜치로 PR #45를 새로 열어 반영. (교훈: 같은 브랜치에 커밋을 이어서 쌓을 계획이면, PR을 미리 머지해달라고 하지 말고 전부 푸시한 뒤에 머지를 요청해야 한다)
+
+**6단계 — 주문 목록 상품명/주문일 기간 검색 (PR #46 예정, `claude/order-list-search`)**
+
+- 위 결정에 따라 Thymeleaf `/orders` 화면에 추가한 첫 기능. `OrderRepository.search/searchByUser`(선택적 조건 `@Query`), `OrderService.searchOrdersForUser`, `OrderController.list` 쿼리 파라미터, 검색 폼(`templates/order/list.html`) 추가
+- 상세: `process/process_order-list-search.md`, 개념: `study/study_order-list-search-by-name-and-date-range.md`
+- **중요한 발견**: Thymeleaf 화면(주문 목록/생성/상세·취소, 상품 목록/등록, 대시보드)은 React 분리 작업 이전부터 이미 전부 구현되어 있었다. "4단계: 화면 구현" 로드맵은 React 기준이었고, Thymeleaf로 돌아온 지금은 **새로 만들 화면이 없고 기존 화면에 기능을 개선하는 작업만 남아 있다** (아래 9장 로드맵 정리는 PR #45에서 처리)
+
 ---
 
 ## 9. 남은 과제 / 알려진 이슈

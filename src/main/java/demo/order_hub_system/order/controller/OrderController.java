@@ -9,6 +9,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Controller;
@@ -16,6 +17,8 @@ import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+import java.time.LocalDate;
 
 /**
  * 주문(Order) 관련 HTTP 요청을 처리하는 컨트롤러
@@ -53,15 +56,40 @@ public class OrderController {
     private static final String OPTIMISTIC_LOCK_MSG = "다른 사용자가 동시에 처리했습니다. 다시 시도해 주세요";
 
     /**
-     * 주문 목록 페이지 (GET /orders)
+     * 주문 목록 페이지 (GET /orders) — 상품명/주문일 기간 검색 지원
      *
      * @AuthenticationPrincipal : 현재 로그인된 사용자 정보 자동 주입
      *   - Security 세션에서 가져오므로 DB 조회 없음
+     *
+     * 검색 파라미터는 전부 required=false: 처음 목록 진입 시(파라미터 없음)에는
+     * 기존처럼 전체 목록이 보이고, 검색어를 넣었을 때만 좁혀진다.
+     *
+     * startDate가 endDate보다 늦은 경우:
+     *   DB에 날짜 조건으로 그대로 넘기면 "시작 > 끝"이라 결과가 항상 0건이 되어
+     *   사용자는 왜 아무것도 안 나오는지 알 수 없다. 대신 여기서 미리 걸러서
+     *   안내 메시지를 보여주고 날짜 조건 없이(상품명만) 검색한다.
+     *   (참고: study/study_order-list-search-by-name-and-date-range.md)
      */
     @GetMapping
-    public String list(@AuthenticationPrincipal UserDetails userDetails, Model model) {
-        // ADMIN이면 전체, USER면 본인 주문만 조회 (서비스에서 권한 분기)
-        model.addAttribute("orders", orderService.getOrdersForUser(userDetails.getUsername()));
+    public String list(@AuthenticationPrincipal UserDetails userDetails,
+                        @RequestParam(required = false) String productName,
+                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+                        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+                        Model model) {
+        LocalDate effectiveStartDate = startDate;
+        LocalDate effectiveEndDate = endDate;
+        if (startDate != null && endDate != null && startDate.isAfter(endDate)) {
+            model.addAttribute("errorMsg", "시작일은 종료일보다 늦을 수 없습니다. 날짜 조건 없이 검색했습니다");
+            effectiveStartDate = null;
+            effectiveEndDate = null;
+        }
+
+        model.addAttribute("orders",
+                orderService.searchOrdersForUser(userDetails.getUsername(), productName, effectiveStartDate, effectiveEndDate));
+        // 검색 폼에 입력값을 그대로 유지하기 위해 원래 입력값(보정 전)을 돌려준다
+        model.addAttribute("productName", productName);
+        model.addAttribute("startDate", startDate);
+        model.addAttribute("endDate", endDate);
         return "order/list"; // templates/order/list.html
     }
 

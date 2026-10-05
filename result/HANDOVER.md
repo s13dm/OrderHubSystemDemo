@@ -280,11 +280,11 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 - 상세: `process/process_order-list-search.md`, 개념: `study/study_order-list-search-by-name-and-date-range.md`
 - **중요한 발견**: Thymeleaf 화면(주문 목록/생성/상세·취소, 상품 목록/등록, 대시보드)은 React 분리 작업 이전부터 이미 전부 구현되어 있었다. "4단계: 화면 구현" 로드맵은 React 기준이었고, Thymeleaf로 돌아온 지금은 **새로 만들 화면이 없고 기존 화면에 기능을 개선하는 작업만 남아 있다** (9장 로드맵은 PR #45에서 이미 정리됨)
 
-**7단계 — 낙관적 락 충돌률 측정 도구 준비 (PR 예정)**
+**7단계 — 낙관적 락 충돌률 측정 도구 준비 (PR #47, main 반영 완료)**
 
 - `study/study_20260927.md` §4에서 "충돌 빈도를 측정하기 전엔 자동 재시도/비관적 락으로 넘어가지 않는다"고 결정해뒀던 것의 실행. k6 스크립트(`loadtest/order_concurrency_test.js`)로 같은 상품에 동시 주문을 몰아넣어 낙관적 락 충돌률(%)을 측정하도록 준비함
-- **아직 실행 전** — `prefers-manual-run-instructions`에 따라 실행은 사용자가 직접 `k6 run loadtest/order_concurrency_test.js`로 수행. 결과는 `result/order-concurrency-load-test-result.md`에 기록
-- 결과(충돌률)에 따라 A(현행 안내 메시지 유지) / B(자동 재시도) / C(비관적 락) 중 선택 — 상세: `process/process_order-conflict-load-test.md`
+- 사용자가 스크립트 작동 원리(`SMOKE` 모드, 낙관적 락이 DB에서 실제로 충돌을 감지하는 방식)를 질문해 `study/study_optimistic-lock-db-mechanism.md`로 정리함 — `@Version` 컬럼/변경 감지/`WHERE version=?` UPDATE/타임라인/DB 엔진의 짧은 행 잠금까지
+- **⏸ 2026-10-04: 사용자 요청으로 실행 보류** — "우선 테스트는 냅두고 다른거부터 진행하자". `prefers-manual-run-instructions`에 따라 실행 자체는 원래도 사용자 몫이었지만, 지금은 **언제 재개할지도 보류 상태**. 재개 시: `k6 run --env SMOKE=1 loadtest/order_concurrency_test.js` → 본 실행 → 결과를 `result/order-concurrency-load-test-result.md`에 기록 → 그 결과로 A(현행 유지)/B(자동 재시도)/C(비관적 락) 판단 (`process/process_order-conflict-load-test.md`)
 
 ---
 
@@ -294,7 +294,7 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 - [x] ~~PR #25~#28 머지~~ (모두 완료)
 
 **코드 관련**
-- [ ] 낙관적 락 충돌 처리는 **안내 메시지만** 적용됨. 충돌 빈도 측정 도구(`loadtest/order_concurrency_test.js`)는 준비되었으나 **아직 실행 전** — 실행 후 충돌률을 보고 자동 재시도(새 트랜잭션·멱등성 고려) 또는 비관적 락(`findByIdForUpdate`) 전환 여부를 판단 (`study/study_20260927.md` §4, `process/process_order-conflict-load-test.md`)
+- [ ] 낙관적 락 충돌 처리는 **안내 메시지만** 적용됨. 충돌 빈도 측정 도구(`loadtest/order_concurrency_test.js`)는 준비되었으나 **사용자 요청으로 실행 보류 중**(2026-10-04) — 재개 시 충돌률을 보고 자동 재시도(새 트랜잭션·멱등성 고려) 또는 비관적 락(`findByIdForUpdate`) 전환 여부를 판단 (`study/study_20260927.md` §4, `study/study_optimistic-lock-db-mechanism.md`, `process/process_order-conflict-load-test.md`)
 
 **⛔ 2026-10-03 결정: 프론트/백엔드 분리(React) 작업 중단, 화면 작업은 Thymeleaf로 복귀**
 

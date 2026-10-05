@@ -57,13 +57,13 @@ public class OrderService {
     }
 
     /**
-     * 주문 목록 검색 (권한에 따라 범위 다름 + 상품명/주문일 기간 필터)
+     * 주문 목록 검색 (권한에 따라 범위 다름 + 상품명/주문일 기간/상태 필터)
      *
      * 수정 전 문제: 주문 목록 화면(/orders)이 getOrdersForUser()로 전체 목록만 보여줬다.
      *   주문이 쌓일수록 원하는 주문을 찾으려면 브라우저 Ctrl+F에 의존해야 했다.
-     * 수정 내용: 상품명(부분 일치) + 주문일 기간(시작일~종료일)으로 좁혀볼 수 있게
-     *   검색 메서드를 추가했다. 두 조건은 독립적이라 하나만 넣거나 둘 다 넣거나
-     *   둘 다 비워서(= getOrdersForUser()와 동일한 결과) 호출할 수 있다.
+     * 수정 내용: 상품명(부분 일치) + 주문일 기간(시작일~종료일) + 상태로 좁혀볼 수 있게
+     *   검색 메서드를 추가했다. 세 조건은 서로 독립적이라 일부만 넣거나 전부 넣거나
+     *   전부 비워서(= getOrdersForUser()와 동일한 결과) 호출할 수 있다.
      *
      * LocalDate → LocalDateTime 변환:
      *   화면의 날짜 입력(<input type="date">)은 "일" 단위(LocalDate)지만 Order.createdAt은
@@ -73,19 +73,20 @@ public class OrderService {
      * @param productName 상품명 검색어 (부분 일치, null/빈 문자열이면 조건 미적용)
      * @param startDate   주문일 검색 시작일 (null이면 하한 없음)
      * @param endDate     주문일 검색 종료일 (null이면 상한 없음, 해당 날짜 23:59:59까지 포함)
+     * @param status      주문 상태 (null이면 전체 상태)
      * (참고: study/study_order-list-search-by-name-and-date-range.md)
      */
     public List<Order> searchOrdersForUser(String username, String productName,
-                                            LocalDate startDate, LocalDate endDate) {
+                                            LocalDate startDate, LocalDate endDate, OrderStatus status) {
         User user = findUser(username);
         String keyword = (productName == null || productName.isBlank()) ? null : productName.trim();
         LocalDateTime startDateTime = startDate != null ? startDate.atStartOfDay() : null;
         LocalDateTime endDateTime = endDate != null ? endDate.atTime(LocalTime.MAX) : null;
 
         if (isAdmin(user)) {
-            return orderRepository.search(keyword, startDateTime, endDateTime);
+            return orderRepository.search(keyword, startDateTime, endDateTime, status);
         }
-        return orderRepository.searchByUser(user, keyword, startDateTime, endDateTime);
+        return orderRepository.searchByUser(user, keyword, startDateTime, endDateTime, status);
     }
 
     /**

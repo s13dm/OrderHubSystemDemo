@@ -77,7 +77,11 @@
             background: #0a0a0a; border: 1px solid #2a2a2a; border-radius: 8px;
             padding: 0.5rem 0.75rem; color: #e0e0e0; font-size: 0.875rem;
         }
-        .search-field input:focus { outline: none; border-color: #6366f1; }
+        .search-field input:focus, .search-field select:focus { outline: none; border-color: #6366f1; }
+        .search-field select {
+            background: #0a0a0a; border: 1px solid #2a2a2a; border-radius: 8px;
+            padding: 0.5rem 0.75rem; color: #e0e0e0; font-size: 0.875rem;
+        }
         .search-actions { display: flex; gap: 0.5rem; }
         .btn-secondary {
             padding: 0.5rem 1rem; background: transparent; border: 1px solid #3f3f3f;
@@ -134,6 +138,16 @@
             <label for="endDate">주문일 종료</label>
             <input type="date" id="endDate" name="endDate" th:value="${endDate}">
         </div>
+        <div class="search-field">
+            <label for="status">상태</label>
+            <!-- "전체"를 고르면 status=(빈 문자열)로 제출된다 - 컨트롤러가 빈 문자열을 null로
+                 변환해 "조건 없음"으로 처리한다(productName의 빈 문자열 처리와 같은 패턴). -->
+            <select id="status" name="status">
+                <option value="" th:selected="${status == null}">전체</option>
+                <option th:each="s : ${statuses}" th:value="${s}" th:text="${s.label}"
+                        th:selected="${status == s}"></option>
+            </select>
+        </div>
         <div class="search-actions">
             <button type="submit" class="btn-search">검색</button>
             <a th:href="@{/orders}" class="btn-secondary">초기화</a>
@@ -143,8 +157,8 @@
     <div class="table-wrap">
         <div th:if="${#lists.isEmpty(orders)}" class="empty">
             <div style="font-size:2rem;">📦</div>
-            <p th:if="${productName == null and startDate == null and endDate == null}">아직 주문이 없습니다</p>
-            <p th:unless="${productName == null and startDate == null and endDate == null}">검색 조건에 맞는 주문이 없습니다</p>
+            <p th:if="${productName == null and startDate == null and endDate == null and status == null}">아직 주문이 없습니다</p>
+            <p th:unless="${productName == null and startDate == null and endDate == null and status == null}">검색 조건에 맞는 주문이 없습니다</p>
         </div>
         <table th:unless="${#lists.isEmpty(orders)}">
             <thead>

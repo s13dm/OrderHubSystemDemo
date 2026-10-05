@@ -71,13 +71,14 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
      * 주문 목록 검색 (관리자용 - 전체 사용자 대상)
      *
      * 왜 쿼리 메서드 이름 대신 @Query를 쓰는가:
-     *   상품명/시작일/종료일 3개 조건이 전부 "있으면 필터링, 없으면 무시"하는 선택적(optional) 조건이다.
+     *   상품명/시작일/종료일/상태 4개 조건이 전부 "있으면 필터링, 없으면 무시"하는 선택적(optional) 조건이다.
      *   파생 쿼리 메서드(findByXxxAndYyy...)로는 "조건이 없을 수도 있다"를 표현할 수 없어서,
      *   파라미터가 null이면 그 조건을 건너뛰는 CASE 형태의 JPQL을 직접 작성했다.
      *   (만약 조건 조합이 더 늘어나면 Spring Data Specification으로 옮기는 게 낫다 — 지금은 조건이 2~3개라 과함)
      *
      * CONCAT('%', :productName, '%') : JPQL은 `LIKE %:param%` 문법을 지원하지 않아 CONCAT으로 와일드카드를 직접 조립.
      * LOWER(...) : 영문 상품명이 섞여 있을 경우 대소문자 구분 없이 검색되게 함.
+     * status는 LIKE가 아니라 등호(=) 비교 - enum은 부분 일치 개념이 없는 정확한 값이기 때문.
      *
      * @EntityGraph 사유는 findAllByOrderByCreatedAtDesc와 동일 (user LAZY 연관관계 N+1 방지)
      */
@@ -85,11 +86,13 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("SELECT o FROM Order o WHERE " +
             "(:productName IS NULL OR LOWER(o.productName) LIKE LOWER(CONCAT('%', :productName, '%'))) AND " +
             "(:startDateTime IS NULL OR o.createdAt >= :startDateTime) AND " +
-            "(:endDateTime IS NULL OR o.createdAt <= :endDateTime) " +
+            "(:endDateTime IS NULL OR o.createdAt <= :endDateTime) AND " +
+            "(:status IS NULL OR o.status = :status) " +
             "ORDER BY o.createdAt DESC")
     List<Order> search(@Param("productName") String productName,
                         @Param("startDateTime") LocalDateTime startDateTime,
-                        @Param("endDateTime") LocalDateTime endDateTime);
+                        @Param("endDateTime") LocalDateTime endDateTime,
+                        @Param("status") OrderStatus status);
 
     /**
      * 주문 목록 검색 (일반 사용자용 - 본인 주문만 대상)
@@ -99,10 +102,12 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("SELECT o FROM Order o WHERE o.user = :user AND " +
             "(:productName IS NULL OR LOWER(o.productName) LIKE LOWER(CONCAT('%', :productName, '%'))) AND " +
             "(:startDateTime IS NULL OR o.createdAt >= :startDateTime) AND " +
-            "(:endDateTime IS NULL OR o.createdAt <= :endDateTime) " +
+            "(:endDateTime IS NULL OR o.createdAt <= :endDateTime) AND " +
+            "(:status IS NULL OR o.status = :status) " +
             "ORDER BY o.createdAt DESC")
     List<Order> searchByUser(@Param("user") User user,
                               @Param("productName") String productName,
                               @Param("startDateTime") LocalDateTime startDateTime,
-                              @Param("endDateTime") LocalDateTime endDateTime);
+                              @Param("endDateTime") LocalDateTime endDateTime,
+                              @Param("status") OrderStatus status);
 }

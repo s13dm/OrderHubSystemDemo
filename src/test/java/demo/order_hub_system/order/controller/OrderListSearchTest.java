@@ -38,7 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   (브라우저 Ctrl+F에 의존해야 했음).
  *
  * 수정 내용:
- *   OrderController.list()에 productName/startDate/endDate 쿼리 파라미터를 추가하고,
+ *   OrderController.list()에 productName/startDate/endDate/status 쿼리 파라미터를 추가하고,
  *   OrderRepository.search()/searchByUser()로 조건에 맞는 주문만 조회한다.
  *
  * 이 테스트가 검증하는 것:
@@ -46,6 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   [기간 검색]   주문일(createdAt) 기준으로 범위 밖 주문은 제외된다
  *   [조합 검색]   상품명 + 기간을 함께 걸면 둘 다 만족하는 주문만 남는다
  *   [잘못된 기간] 시작일이 종료일보다 늦으면 에러 메시지를 보여주고 날짜 조건 없이(상품명만) 검색한다
+ *   [상태 검색]   선택한 상태의 주문만 보이고, "전체"(빈 문자열 제출)는 상태 조건 없이 전체를 보여준다
  *   [권한 범위]   검색 중에도 USER는 여전히 본인 주문만 보인다 (ADMIN만 전체)
  *
  * (참고: study/study_order-list-search-by-name-and-date-range.md)
@@ -122,6 +123,16 @@ class OrderListSearchTest {
         return order;
     }
 
+    /** 특정 상태의 주문을 생성한다 (상태 필터 테스트용) */
+    private Order createOrderWithStatus(String username, Product product, OrderStatus status) {
+        User user = userRepository.findByUsername(username).orElseThrow();
+        Order order = Order.builder()
+                .user(user).product(product).productName(product.getName())
+                .quantity(1).price(product.getPrice()).status(status)
+                .build();
+        return orderRepository.save(order);
+    }
+
     // ---- 상품명 검색 -------------------------------------------------------------------------------------------
 
     @Test
@@ -185,6 +196,48 @@ class OrderListSearchTest {
                 .andExpect(content().string(containsString("시작일은 종료일보다 늦을 수 없습니다")))
                 // 날짜 조건이 무시되어 방금 만든(오늘자) 주문이 여전히 보여야 한다
                 .andExpect(content().string(containsString("검색용 사과주스")));
+    }
+
+    // ---- 상태 검색 ---------------------------------------------------------------------------------------------
+
+    @Test
+    @WithMockUser(username = USER1, roles = "USER")
+    @DisplayName("상태로 검색하면 그 상태의 주문만 보인다")
+    void search_byStatus_matchesOnlyThatStatus() throws Exception {
+        createOrderWithStatus(USER1, appleJuice, OrderStatus.PENDING);
+        createOrderWithStatus(USER1, grapeJuice, OrderStatus.COMPLETED);
+
+        mockMvc.perform(get("/orders").param("status", "COMPLETED"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("검색용 포도주스")))
+                .andExpect(content().string(not(containsString("검색용 사과주스"))));
+    }
+
+    @Test
+    @WithMockUser(username = USER1, roles = "USER")
+    @DisplayName("상태를 \"전체\"(빈 문자열)로 제출하면 상태 조건 없이 전부 보인다")
+    void search_byStatus_emptyValueMeansAll() throws Exception {
+        createOrderWithStatus(USER1, appleJuice, OrderStatus.PENDING);
+        createOrderWithStatus(USER1, grapeJuice, OrderStatus.COMPLETED);
+
+        // 화면의 "전체" 옵션(value="")을 선택했을 때와 동일한 요청
+        mockMvc.perform(get("/orders").param("status", ""))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("검색용 사과주스")))
+                .andExpect(content().string(containsString("검색용 포도주스")));
+    }
+
+    @Test
+    @WithMockUser(username = USER1, roles = "USER")
+    @DisplayName("상품명 + 상태를 함께 검색하면 두 조건을 모두 만족하는 주문만 남는다 (하나만 맞으면 결과 없음)")
+    void search_byProductNameAndStatus_requiresBothConditions() throws Exception {
+        createOrderWithStatus(USER1, appleJuice, OrderStatus.PENDING); // 상품명은 맞지만 상태 불일치
+
+        mockMvc.perform(get("/orders")
+                        .param("productName", "사과")
+                        .param("status", "COMPLETED"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("검색 조건에 맞는 주문이 없습니다")));
     }
 
     // ---- 권한 범위 ---------------------------------------------------------------------------------------------

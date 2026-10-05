@@ -286,6 +286,13 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 - 사용자가 스크립트 작동 원리(`SMOKE` 모드, 낙관적 락이 DB에서 실제로 충돌을 감지하는 방식)를 질문해 `study/study_optimistic-lock-db-mechanism.md`로 정리함 — `@Version` 컬럼/변경 감지/`WHERE version=?` UPDATE/타임라인/DB 엔진의 짧은 행 잠금까지
 - **⏸ 2026-10-04: 사용자 요청으로 실행 보류** — "우선 테스트는 냅두고 다른거부터 진행하자". `prefers-manual-run-instructions`에 따라 실행 자체는 원래도 사용자 몫이었지만, 지금은 **언제 재개할지도 보류 상태**. 재개 시: `k6 run --env SMOKE=1 loadtest/order_concurrency_test.js` → 본 실행 → 결과를 `result/order-concurrency-load-test-result.md`에 기록 → 그 결과로 A(현행 유지)/B(자동 재시도)/C(비관적 락) 판단 (`process/process_order-conflict-load-test.md`)
 
+**8단계 — 주문 목록 상태별 필터 (PR 예정, `claude/order-list-status-filter`)**
+
+- 7단계(부하 테스트)는 보류하고 먼저 진행. 6단계 검색 기능에 상태 필터를 이어서 추가 — `OrderRepository.search/searchByUser`에 `status` 조건 추가, `OrderController.list`에 `status` 쿼리 파라미터, `templates/order/list.html`에 상태 `<select>`("전체" 포함)
+- **함정**: `<select>`의 "전체" 옵션이 `status=`(빈 문자열)로 제출되는데 `@RequestParam OrderStatus`로 바로 받으면 Spring이 `Enum.valueOf(OrderStatus.class, "")`를 시도하다 바인딩 예외가 남 — `String`으로 받아 직접 null 변환하는 방식으로 해결(상품명과 같은 패턴)
+- 테스트 3건 추가(상태 검색/전체/상품명+상태 조합) — `OrderListSearchTest` 총 8건, 전체 101건 통과
+- 상세: `process/process_order-list-search.md`(갱신), 개념: `study/study_order-list-search-by-name-and-date-range.md` §5(신규)
+
 ---
 
 ## 9. 남은 과제 / 알려진 이슈

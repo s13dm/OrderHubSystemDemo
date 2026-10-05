@@ -56,7 +56,7 @@ public class OrderController {
     private static final String OPTIMISTIC_LOCK_MSG = "다른 사용자가 동시에 처리했습니다. 다시 시도해 주세요";
 
     /**
-     * 주문 목록 페이지 (GET /orders) — 상품명/주문일 기간 검색 지원
+     * 주문 목록 페이지 (GET /orders) — 상품명/주문일 기간/상태 검색 지원
      *
      * @AuthenticationPrincipal : 현재 로그인된 사용자 정보 자동 주입
      *   - Security 세션에서 가져오므로 DB 조회 없음
@@ -64,10 +64,16 @@ public class OrderController {
      * 검색 파라미터는 전부 required=false: 처음 목록 진입 시(파라미터 없음)에는
      * 기존처럼 전체 목록이 보이고, 검색어를 넣었을 때만 좁혀진다.
      *
+     * status를 OrderStatus가 아니라 String으로 받는 이유:
+     *   "전체" 옵션(value="")을 고르면 status=(빈 문자열)로 제출된다. @RequestParam OrderStatus로
+     *   바로 받으면 Spring이 Enum.valueOf(OrderStatus.class, "")를 시도하다 예외가 나 바인딩이
+     *   실패한다(파라미터가 아예 없을 때의 null과 "빈 문자열"은 Spring 입장에서 다르게 취급됨).
+     *   그래서 String으로 받아 직접 변환한다 - productName의 빈 문자열 처리와 같은 패턴.
+     *
      * startDate가 endDate보다 늦은 경우:
      *   DB에 날짜 조건으로 그대로 넘기면 "시작 > 끝"이라 결과가 항상 0건이 되어
      *   사용자는 왜 아무것도 안 나오는지 알 수 없다. 대신 여기서 미리 걸러서
-     *   안내 메시지를 보여주고 날짜 조건 없이(상품명만) 검색한다.
+     *   안내 메시지를 보여주고 날짜 조건 없이(상품명/상태만) 검색한다.
      *   (참고: study/study_order-list-search-by-name-and-date-range.md)
      */
     @GetMapping
@@ -75,6 +81,7 @@ public class OrderController {
                         @RequestParam(required = false) String productName,
                         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
                         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate,
+                        @RequestParam(required = false) String status,
                         Model model) {
         LocalDate effectiveStartDate = startDate;
         LocalDate effectiveEndDate = endDate;
@@ -83,13 +90,16 @@ public class OrderController {
             effectiveStartDate = null;
             effectiveEndDate = null;
         }
+        OrderStatus statusFilter = (status == null || status.isBlank()) ? null : OrderStatus.valueOf(status);
 
         model.addAttribute("orders",
-                orderService.searchOrdersForUser(userDetails.getUsername(), productName, effectiveStartDate, effectiveEndDate));
+                orderService.searchOrdersForUser(userDetails.getUsername(), productName, effectiveStartDate, effectiveEndDate, statusFilter));
         // 검색 폼에 입력값을 그대로 유지하기 위해 원래 입력값(보정 전)을 돌려준다
         model.addAttribute("productName", productName);
         model.addAttribute("startDate", startDate);
         model.addAttribute("endDate", endDate);
+        model.addAttribute("status", statusFilter);
+        model.addAttribute("statuses", OrderStatus.values()); // 상태 필터 select box용
         return "order/list"; // templates/order/list.html
     }
 

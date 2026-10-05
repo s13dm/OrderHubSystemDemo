@@ -11,7 +11,8 @@
 2. [해결 방법 — 선택적 조건을 하나의 쿼리로](#2-해결-방법--선택적-조건을-하나의-쿼리로)
 3. [잘못된 기간(시작일 > 종료일)을 어디서 막을까](#3-잘못된-기간시작일--종료일을-어디서-막을까)
 4. [테스트로 검증하다 만난 함정 — `updatable = false`](#4-테스트로-검증하다-만난-함정--updatable--false)
-5. [✅ 이해도 점검 체크리스트](#5-이해도-점검-체크리스트)
+5. [상태 필터 추가 — 빈 문자열을 enum으로 바인딩할 수 없는 문제](#5-상태-필터-추가--빈-문자열을-enum으로-바인딩할-수-없는-문제)
+6. [✅ 이해도 점검 체크리스트](#6-이해도-점검-체크리스트)
 
 ---
 
@@ -102,7 +103,30 @@ em.createQuery("UPDATE Order o SET o.createdAt = :createdAt WHERE o.id = :id")
 > 엔티티를 통째로 detach시킨다 — 테스트에서 `@BeforeEach`에 만들어둔 `product` 필드 같은 것까지 영향을 받아
 > 부작용이 넓어진다. `em.refresh(order)`는 그 엔티티 하나만 DB 기준으로 다시 맞추므로 영향 범위가 훨씬 좁다.
 
-## 5. ✅ 이해도 점검 체크리스트
+## 5. 상태 필터 추가 — 빈 문자열을 enum으로 바인딩할 수 없는 문제
+
+상품명/기간 검색에 이어 **상태별 필터**(2026-10-05)를 추가하면서, `OrderRepository.search`/`searchByUser`에
+네 번째 선택적 조건(`:status IS NULL OR o.status = :status`)을 똑같은 패턴으로 추가했다. 그런데 컨트롤러
+파라미터를 처음엔 `@RequestParam(required = false) OrderStatus status`로 받았다가 문제가 생겼다.
+
+화면의 `<select name="status">`에서 **"전체"** 옵션은 `<option value="">전체</option>`로 만든다 — 값이
+없는 게 아니라 **빈 문자열**이다. 사용자가 "전체"를 고르면 요청은 `GET /orders?status=`(파라미터는 있지만
+값이 빈 문자열)로 간다. 이건 "파라미터가 아예 없는" 경우(이 경우엔 `required=false`가 `null`을 넣어준다)와
+**다르게 취급**된다 — 파라미터 자체는 존재하므로 Spring이 `Enum.valueOf(OrderStatus.class, "")`를 시도하고,
+빈 문자열은 어떤 enum 상수와도 일치하지 않아 변환 예외가 난다.
+
+**해결**: 상품명과 똑같은 패턴을 썼다. 컨트롤러는 `status`를 `OrderStatus`가 아니라 **`String`으로 받고**,
+빈 문자열/공백이면 `null`로, 아니면 `OrderStatus.valueOf(status)`로 직접 변환한다.
+
+```java
+OrderStatus statusFilter = (status == null || status.isBlank()) ? null : OrderStatus.valueOf(status);
+```
+
+> 💡 이미 있던 `updateStatus()`(POST, 상태 변경)의 `@RequestParam OrderStatus status`가 지금까지 이 문제를
+> 안 겪은 이유: 그 폼의 `<select>`는 "전체" 같은 빈 옵션이 없고 실제 상태값만 선택지로 두기 때문이다. **같은
+> `OrderStatus` 바인딩이라도, 그 파라미터가 "선택 안 함"을 표현해야 하는지가 바인딩 방식을 가른다.**
+
+## 6. ✅ 이해도 점검 체크리스트
 
 - [ ] `:param IS NULL OR 조건` 패턴이 "선택적 필터"를 어떻게 표현하는지 설명할 수 있는가?
 - [ ] JPQL에서 `LIKE %:param%`이 왜 안 되고 `CONCAT`을 써야 하는지 설명할 수 있는가?
@@ -111,3 +135,5 @@ em.createQuery("UPDATE Order o SET o.createdAt = :createdAt WHERE o.id = :id")
 - [ ] `@Column(updatable = false)`가 "엔티티를 고쳐서 save()"하는 경로와 "JPQL 벌크 UPDATE" 경로에 각각
       어떤 영향을 주는지 설명할 수 있는가?
 - [ ] `em.clear()`와 `em.refresh(entity)`의 영향 범위 차이를 설명할 수 있는가?
+- [ ] "파라미터가 없음"과 "파라미터는 있지만 빈 문자열"이 Spring의 `@RequestParam` enum 바인딩에서 왜
+      다르게 취급되는지 설명할 수 있는가?

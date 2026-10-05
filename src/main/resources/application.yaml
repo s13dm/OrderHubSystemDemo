@@ -16,7 +16,18 @@ spring:
     driver-class-name: com.mysql.cj.jdbc.Driver
   jpa:
     hibernate:
-      ddl-auto: create        # create → update로 변경 (데이터 보존)
+      # [수정] create → update (재기동해도 데이터 보존)
+      # 수정 전 문제: create는 앱이 시작될 때마다 기존 테이블을 DROP하고 새로 만들어서, 재기동 한 번에
+      #   회원/상품/주문/이력이 전부 사라졌다. (주석에는 "update로 변경"이라 적혀 있었지만 값은 create 그대로였다)
+      #   실제로 부하 테스트로 약 2만 건이 쌓여 있던 로컬 DB가 어느 날 확인해 보니 사용자 2건으로 줄어 있었고,
+      #   테이블 생성 시각이 그날 새벽으로 찍혀 있었다(앱 재기동으로 재생성된 흔적).
+      # 수정 내용: update는 엔티티와 다른 부분만 ALTER하고 데이터는 건드리지 않는다.
+      #   DataInitializer는 admin 계정이 이미 있으면 건너뛰므로 재기동해도 초기 데이터가 중복 생성되지 않는다.
+      # 한계: update는 컬럼 삭제/이름 변경을 반영하지 않고 변경 이력이 남지 않는다. 임시방편이며,
+      #   장기적으로는 validate + 마이그레이션 도구(Flyway/Liquibase)로 가는 것이 정석이다.
+      # 주의: docker-compose.yml의 SPRING_JPA_HIBERNATE_DDL_AUTO가 이 값을 덮어쓰므로 두 곳을 함께 맞춰야 한다.
+      # (참고: study/study_ddl-auto-schema-management.md, 회귀 테스트: DdlAutoConfigTest)
+      ddl-auto: update
     show-sql: true
     properties:
       hibernate:

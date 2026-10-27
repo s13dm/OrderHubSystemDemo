@@ -29,15 +29,13 @@
 상태 변경 이력(감사 로그)을 제공하는 학습용 웹 애플리케이션.
 기능 구현 자체보다 **"왜 이렇게 설계하는가"를 TDD와 문서로 남기는 것**이 목적.
 
-| 구분 | 내용 |
-|---|---|
-| 언어/프레임워크 | Java 17, Spring Boot 4.1.0 (Spring MVC, Spring Data JPA, Spring Security 6.x) |
-| 화면 | Thymeleaf + `thymeleaf-extras-springsecurity6` (블랙 테마 UI) |
-| DB | MySQL 8 (로컬/도커), **테스트는 H2 인메모리** (`src/test/resources/application.yaml`) |
-| 빌드 | Gradle (`./gradlew`) |
-| 배포 | Docker 멀티스테이지 빌드 + `docker-compose` (app + mysql) |
-| 부하 테스트 | k6 (`loadtest/register_load_test.js`), Python 대체 스크립트 |
-| 포트 | 앱 `8082`, 도커 MySQL 호스트 포트 `3307` |
+- **언어/프레임워크**: Java 17, Spring Boot 4.1.0 (Spring MVC, Spring Data JPA, Spring Security 6.x)
+- **화면**: Thymeleaf + `thymeleaf-extras-springsecurity6` (블랙 테마 UI)
+- **DB**: MySQL 8 (로컬/도커), **테스트는 H2 인메모리** (`src/test/resources/application.yaml`)
+- **빌드**: Gradle (`./gradlew`)
+- **배포**: Docker 멀티스테이지 빌드 + `docker-compose` (app + mysql)
+- **부하 테스트**: k6 (`loadtest/register_load_test.js`), Python 대체 스크립트
+- **포트**: 앱 `8082`, 도커 MySQL 호스트 포트 `3307`
 
 ---
 
@@ -63,22 +61,34 @@ docker compose up --build        # 종료: docker compose down (-v 붙이면 DB 
 
 git 커밋 순서 기준 (오래된 것 → 최신).
 
-| # | 기능 / 변경 | 관련 문서 |
-|---|---|---|
-| 1 | 회원가입/로그인 (Spring Security, BCrypt, CSRF 기본 활성화) | study_1 §9 |
-| 2 | 주문 CRUD + 초기 데이터, 전체 소스 학습용 주석 | study_1 §1~12, `OrderHubSystem.md` |
-| 3 | 주문 상태 변경 이력(감사 로그) — `OrderStatusHistory` | study_1 §13 |
-| 4 | 재고 관리 — `Product` 도메인 추가, 주문 시 재고 차감 / 취소 시 복구 | study_1 §14, study_2 §1~7 |
-| 5 | 낙관적 락 `@Version` + TDD (`@DataJpaTest` 불가 → `@SpringBootTest`+`EntityManager`로 재작성) | study_1 §15, study_2 §8~10 |
-| 6 | 회원가입 20,000건 부하 테스트 (k6) | process_1, `result.md` |
-| 7 | 상태 이력 조회 N+1 해결 (`@EntityGraph`, `JOIN FETCH`) + Hibernate Statistics로 쿼리 수 검증 | study_1 §16, study_2 §11 |
-| 8 | 비관적 락 `findByIdForUpdate` + 진짜 스레드 2개로 대기 시간 검증 | study_1 §17, study_2 §12 |
-| 9 | Docker 로컬 배포 구성 (+ MySQL 8 Public Key Retrieval 에러 수정) | study_3 |
-| 10 | **가격 조작(Price Tampering) 취약점 수정** — DTO에서 `price` 제거, 서버가 `product.getPrice()` 사용 | study_4 |
-| 11 | OrderService 리팩터링 + 중복 취소 버그 수정 (PR #21) | study_20260927 §2~3 |
-| 12 | 낙관적 락 충돌 시 500 대신 안내 메시지 (생성/상태 변경/취소, PR #27) — 자동 재시도는 의도적으로 미적용 | study_20260927 §4 |
-| 13 | 프론트/백엔드 분리 0~1단계: API 명세 확정, 공통 예외 처리(`@RestControllerAdvice`), `/api/**` Security 체인(401/403 JSON), CSRF 쿠키, `GET /api/auth/me` (PR #31, #32) | study_20260927_2, study_20260927_2 §8 |
-| 14 | 프론트/백엔드 분리 2단계: 인증/상품/주문/대시보드 REST API 전체 구현, 세션 고정 방어, N+1 해결(변이 확인 포함) (PR #33~#36) | study_20260927_3~6 |
+- **1. 회원가입/로그인 (Spring Security, BCrypt, CSRF 기본 활성화)**
+  - 관련 문서: study_1 §9
+- **2. 주문 CRUD + 초기 데이터, 전체 소스 학습용 주석**
+  - 관련 문서: study_1 §1~12, `OrderHubSystem.md`
+- **3. 주문 상태 변경 이력(감사 로그) — `OrderStatusHistory`**
+  - 관련 문서: study_1 §13
+- **4. 재고 관리 — `Product` 도메인 추가, 주문 시 재고 차감 / 취소 시 복구**
+  - 관련 문서: study_1 §14, study_2 §1~7
+- **5. 낙관적 락 `@Version` + TDD (`@DataJpaTest` 불가 → `@SpringBootTest`+`EntityManager`로 재작성)**
+  - 관련 문서: study_1 §15, study_2 §8~10
+- **6. 회원가입 20,000건 부하 테스트 (k6)**
+  - 관련 문서: process_1, `result.md`
+- **7. 상태 이력 조회 N+1 해결 (`@EntityGraph`, `JOIN FETCH`) + Hibernate Statistics로 쿼리 수 검증**
+  - 관련 문서: study_1 §16, study_2 §11
+- **8. 비관적 락 `findByIdForUpdate` + 진짜 스레드 2개로 대기 시간 검증**
+  - 관련 문서: study_1 §17, study_2 §12
+- **9. Docker 로컬 배포 구성 (+ MySQL 8 Public Key Retrieval 에러 수정)**
+  - 관련 문서: study_3
+- **10. **가격 조작(Price Tampering) 취약점 수정** — DTO에서 `price` 제거, 서버가 `product.getPrice()` 사용**
+  - 관련 문서: study_4
+- **11. OrderService 리팩터링 + 중복 취소 버그 수정 (PR #21)**
+  - 관련 문서: study_20260927 §2~3
+- **12. 낙관적 락 충돌 시 500 대신 안내 메시지 (생성/상태 변경/취소, PR #27) — 자동 재시도는 의도적으로 미적용**
+  - 관련 문서: study_20260927 §4
+- **13. 프론트/백엔드 분리 0~1단계: API 명세 확정, 공통 예외 처리(`@RestControllerAdvice`), `/api/**` Security 체인(401/403 JSON), CSRF 쿠키, `GET /api/auth/me` (PR #31, #32)**
+  - 관련 문서: study_20260927_2, study_20260927_2 §8
+- **14. 프론트/백엔드 분리 2단계: 인증/상품/주문/대시보드 REST API 전체 구현, 세션 고정 방어, N+1 해결(변이 확인 포함) (PR #33~#36)**
+  - 관련 문서: study_20260927_3~6
 
 ---
 
@@ -109,19 +119,39 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 
 ## 5. 학습 문서 요약 (study/)
 
-| 문서 | 주제 | 핵심 내용 |
-|---|---|---|
-| `study/study_1.md` | **소스코드 문법** (18장) | Java(enum, Optional, Stream, Builder), Lombok, DI, MVC, JPA 매핑, 쿼리 메서드, Bean Validation, 트랜잭션/Dirty Checking, Security, PRG, Thymeleaf, 예외 처리, 감사 로그, 재고 도메인, 낙관적/비관적 락, N+1 코드 |
-| `study/study_2.md` | **설계 방법론** (13장) | Rich vs Anemic Domain Model, Race Condition, 스냅샷/비정규화, 트랜잭션 전파(REQUIRED), 도메인 의존 방향, 권한 검사 위치, 재고 전략(즉시차감/예약/후차감), 락 심화, 의존성 디버깅 방법론(Gradle 오프라인 모드 함정), 영속성 컨텍스트(detach/merge), N+1 전략 비교, 데드락 |
-| `study/study_3.md` | **Docker/배포** (12장) | 컨테이너 vs VM, 이미지 vs 컨테이너, 멀티스테이지 빌드, 레이어 캐싱, compose 서비스명 통신, 12-Factor 환경변수 설정, healthcheck + `service_healthy`, volume, 포트 매핑 |
-| `study/study_20260927.md` | **리팩터링 · 중복 취소 버그 · 낙관적 락 충돌 처리** (7장) | 조회 묶기(`getOrderDetail`), 멱등하지 않은 상태 전이 버그, 안내/자동 재시도/비관적 락 비교와 안내 선택 이유, 예외를 컨트롤러에서 잡는 이유, `@MockitoBean` 테스트 |
-| `study/study_20260927_7.md` | **React 프론트 골격 · fetch 래퍼로 세션/CSRF 재구현 · 취약점 수용 기준** (10장) | 브라우저 쪽 CSRF 구현, 401을 정상 상태로 다루기, client.ts와 라우터 분리, jsdom 테스트+변이 확인, 프록시 실증, npm audit 판단 기준 |
-| `study/study_20260927_6.md` | **대시보드 API · 권한 검사가 없는 API 판단 기준 · 2단계 마무리** (7장) | 접근 차단 vs 표시 범위만 다름, Map을 그대로 응답에 담아도 되는 경우, role을 세션에서 꺼내는 이유(검사 vs 표시), 2단계 전체에서 반복된 패턴 |
-| `study/study_20260927_5.md` | **주문 API · N+1 발견/해결/변이 확인 · 상세 응답 설계** (10장) | 스냅샷 필드 재사용, FK id는 공짜라는 사실, N+1 발견→해결→변이 확인, record 상속 불가와 평평한 구조, enum 역직렬화 실패가 400이 되는 경로, 중복 테스트를 넣지 않는 기준 |
-| `study/study_20260927_4.md` | **상품 API · 응답 DTO 매핑 · 권한 검사 위치 · 데이터가 섞인 테스트** (8장) | 노출/비노출 필드 기준, 서비스 vs URL 권한 검사, 201과 Location 생략 이유, id/version 끼워넣기 무시, 위치 기반 테스트 검증의 함정 |
-| `study/study_20260927_3.md` | **인증 API · 세션 고정 공격 · JSON 로그인 직접 구현** (9장) | formLogin이 자동으로 해주던 일, 세션 ID/CSRF 재발급, 사용자 열거 방지, role 끼워넣기 방지, 로그아웃 CSRF, 변이(mutation) 확인 |
-| `study/study_20260927_2.md` | **REST API 설계 · 세션+CSRF+CORS · DTO 분리 · Contract-First** (8장) | HTTP 메서드/상태 코드 선택(401 vs 403, 400 vs 409), 에러 응답 설계, Double Submit Cookie, 프록시로 같은 origin 만들기, 엔티티 직접 반환 문제 |
-| `study/study_4.md` | **보안 — 가격 조작** (11장) | 신뢰 경계(Trust Boundary), OWASP A04 Insecure Design / Parameter Tampering, Mass Assignment와 차이, "검증 강화가 아니라 필드 제거", MockMvc로 HTTP 레벨 공격 재현 테스트 |
+- **`study/study_1.md`**
+  - 주제: **소스코드 문법** (18장)
+  - 핵심 내용: Java(enum, Optional, Stream, Builder), Lombok, DI, MVC, JPA 매핑, 쿼리 메서드, Bean Validation, 트랜잭션/Dirty Checking, Security, PRG, Thymeleaf, 예외 처리, 감사 로그, 재고 도메인, 낙관적/비관적 락, N+1 코드
+- **`study/study_2.md`**
+  - 주제: **설계 방법론** (13장)
+  - 핵심 내용: Rich vs Anemic Domain Model, Race Condition, 스냅샷/비정규화, 트랜잭션 전파(REQUIRED), 도메인 의존 방향, 권한 검사 위치, 재고 전략(즉시차감/예약/후차감), 락 심화, 의존성 디버깅 방법론(Gradle 오프라인 모드 함정), 영속성 컨텍스트(detach/merge), N+1 전략 비교, 데드락
+- **`study/study_3.md`**
+  - 주제: **Docker/배포** (12장)
+  - 핵심 내용: 컨테이너 vs VM, 이미지 vs 컨테이너, 멀티스테이지 빌드, 레이어 캐싱, compose 서비스명 통신, 12-Factor 환경변수 설정, healthcheck + `service_healthy`, volume, 포트 매핑
+- **`study/study_20260927.md`**
+  - 주제: **리팩터링 · 중복 취소 버그 · 낙관적 락 충돌 처리** (7장)
+  - 핵심 내용: 조회 묶기(`getOrderDetail`), 멱등하지 않은 상태 전이 버그, 안내/자동 재시도/비관적 락 비교와 안내 선택 이유, 예외를 컨트롤러에서 잡는 이유, `@MockitoBean` 테스트
+- **`study/study_20260927_7.md`**
+  - 주제: **React 프론트 골격 · fetch 래퍼로 세션/CSRF 재구현 · 취약점 수용 기준** (10장)
+  - 핵심 내용: 브라우저 쪽 CSRF 구현, 401을 정상 상태로 다루기, client.ts와 라우터 분리, jsdom 테스트+변이 확인, 프록시 실증, npm audit 판단 기준
+- **`study/study_20260927_6.md`**
+  - 주제: **대시보드 API · 권한 검사가 없는 API 판단 기준 · 2단계 마무리** (7장)
+  - 핵심 내용: 접근 차단 vs 표시 범위만 다름, Map을 그대로 응답에 담아도 되는 경우, role을 세션에서 꺼내는 이유(검사 vs 표시), 2단계 전체에서 반복된 패턴
+- **`study/study_20260927_5.md`**
+  - 주제: **주문 API · N+1 발견/해결/변이 확인 · 상세 응답 설계** (10장)
+  - 핵심 내용: 스냅샷 필드 재사용, FK id는 공짜라는 사실, N+1 발견→해결→변이 확인, record 상속 불가와 평평한 구조, enum 역직렬화 실패가 400이 되는 경로, 중복 테스트를 넣지 않는 기준
+- **`study/study_20260927_4.md`**
+  - 주제: **상품 API · 응답 DTO 매핑 · 권한 검사 위치 · 데이터가 섞인 테스트** (8장)
+  - 핵심 내용: 노출/비노출 필드 기준, 서비스 vs URL 권한 검사, 201과 Location 생략 이유, id/version 끼워넣기 무시, 위치 기반 테스트 검증의 함정
+- **`study/study_20260927_3.md`**
+  - 주제: **인증 API · 세션 고정 공격 · JSON 로그인 직접 구현** (9장)
+  - 핵심 내용: formLogin이 자동으로 해주던 일, 세션 ID/CSRF 재발급, 사용자 열거 방지, role 끼워넣기 방지, 로그아웃 CSRF, 변이(mutation) 확인
+- **`study/study_20260927_2.md`**
+  - 주제: **REST API 설계 · 세션+CSRF+CORS · DTO 분리 · Contract-First** (8장)
+  - 핵심 내용: HTTP 메서드/상태 코드 선택(401 vs 403, 400 vs 409), 에러 응답 설계, Double Submit Cookie, 프록시로 같은 origin 만들기, 엔티티 직접 반환 문제
+- **`study/study_4.md`**
+  - 주제: **보안 — 가격 조작** (11장)
+  - 핵심 내용: 신뢰 경계(Trust Boundary), OWASP A04 Insecure Design / Parameter Tampering, Mass Assignment와 차이, "검증 강화가 아니라 필드 제거", MockMvc로 HTTP 레벨 공격 재현 테스트
 
 ### 문서 전반에서 반복되는 핵심 원칙
 
@@ -156,9 +186,12 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 
 ### `result.md` — 실행 결과 (#1, 2026-08-30, MacBook Air)
 
-| 총 건수 | VU | 소요 | TPS | 성공/실패 | 병목 |
-|---|---|---|---|---|---|
-| 20,000 | 300 | 252.86초 | ≈ 79건/초 | 20,000 / 0 | **CPU 포화 (BCrypt)** — java 835% CPU, mysqld 5.6% → p95<3s 임계치 위반 |
+- **총 건수: 20,000**
+  - VU: 300
+  - 소요: 252.86초
+  - TPS: ≈ 79건/초
+  - 성공/실패: 20,000 / 0
+  - 병목: **CPU 포화 (BCrypt)** — java 835% CPU, mysqld 5.6% → p95<3s 임계치 위반
 
 - 검산: 79 TPS ÷ 8코어 ≈ BCrypt 1건당 약 100ms → 가설과 일치. HikariCP는 주 원인 아님(직접 측정은 안 함)
 - **미실행 후속 실험**: VU 50/100으로 재실행, BCrypt strength 8로 비교, `Threads_connected`로 풀 포화 측정
@@ -168,33 +201,63 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 
 ## 7. 테스트 현황
 
-| 테스트 | 검증 내용 | 방식 |
-|---|---|---|
-| `ProductTest` | 재고 차감 검증(0 이하 수량, 재고 부족) | 순수 단위 테스트 |
-| `ProductOptimisticLockTest` | 동시 수정 시 `ObjectOptimisticLockingFailureException` | `em.clear()`로 단일 스레드 재현 |
-| `ProductPessimisticLockTest` | 두 번째 트랜잭션이 잠금 해제까지 대기(≥900ms), 최종 재고 5 | 실제 스레드 2개 + 테스트 전용 헬퍼 빈 |
-| `OrderStatusHistoryNPlusOneTest` | 이력 조회 쿼리 수 == 1 | Hibernate Statistics |
-| `OrderListNPlusOneTest` | 관리자 전체 주문 목록(여러 사용자) 조회 쿼리 수 == 1 (`@EntityGraph` 제거 시 4건으로 재현되는 변이 확인 완료) | Hibernate Statistics |
-| `OrderApiControllerTest` | 목록(USER 본인/ADMIN 전체) / 생성(가격 조작 무시, 재고 부족 409) / 상세(403/404) / 상태변경(403/잘못된 값 400) / 취소(중복 409, 완료 409) | MockMvc + 실제 Security 체인 + H2 |
-| `OrderPriceTamperingTest` | `price=1`을 끼워 보내도 실제 단가(50,000원) 저장 | MockMvc + Security |
-| `OrderServiceTest` | 주문+이력 함께 조회, 이미 취소된 주문 재취소 거부(재고 이중 복구 방지) | Mockito 단위 테스트 |
-| `OrderOptimisticLockHandlingTest` | 낙관적 락 충돌 예외 시 3개 엔드포인트가 500 대신 안내 메시지 전달 (PR #27) | MockMvc + `@MockitoBean OrderService` |
-| `ApiExceptionHandlerTest` | 예외별 상태 코드/`code`/`message`, 405 JSON, 500 내부 정보 비노출 | 실제 `GET /api/auth/me` + 서비스 `@MockitoBean`이 예외를 던지게 함 |
-| `ApiSecurityTest` | `/api/**` 401 JSON, CSRF 쿠키 발급(401에도), `me` 응답(비밀번호 비노출), CSRF 누락/불일치 403·통과, 기존 화면 리다이렉트 회귀 | MockMvc + Security (실제 `/api/auth/me`) |
-| `ServiceExceptionTypeTest` | 서비스가 `ResourceNotFoundException`/`DuplicateResourceException`을 던짐, `IllegalArgumentException` 하위 호환 | `@SpringBootTest` |
-| `AuthApiControllerTest` | 회원가입(BCrypt, 중복 409, 검증 실패, role 끼워넣기 무시) / 로그인(세션 유지, 401, 사용자 열거 방지, **세션 ID·CSRF 재발급**) / 로그아웃(세션 무효화) / 각 CSRF 403 | MockMvc + 실제 Security 체인 + H2 |
-| `ProductApiControllerTest` | 목록(401, 이름순, 내부 필드 비노출) / 등록(ADMIN 201·저장, USER 403·미저장, **authority≠DB role → 403**, 중복 409, 검증 400, 재고 0 허용, id/version 무시, CSRF 403) | MockMvc + 실제 Security 체인 + H2 |
-| `DashboardApiControllerTest` | USER 본인 통계 / ADMIN 전체 통계 / 비로그인 401 (403 케이스 없음 - 접근 차단 API가 아님) | MockMvc + 실제 Security 체인 + H2 |
-| `OrderHubSystemApplicationTests` | 컨텍스트 로딩 | H2 |
+- **`ProductTest`**
+  - 검증 내용: 재고 차감 검증(0 이하 수량, 재고 부족)
+  - 방식: 순수 단위 테스트
+- **`ProductOptimisticLockTest`**
+  - 검증 내용: 동시 수정 시 `ObjectOptimisticLockingFailureException`
+  - 방식: `em.clear()`로 단일 스레드 재현
+- **`ProductPessimisticLockTest`**
+  - 검증 내용: 두 번째 트랜잭션이 잠금 해제까지 대기(≥900ms), 최종 재고 5
+  - 방식: 실제 스레드 2개 + 테스트 전용 헬퍼 빈
+- **`OrderStatusHistoryNPlusOneTest`**
+  - 검증 내용: 이력 조회 쿼리 수 == 1
+  - 방식: Hibernate Statistics
+- **`OrderListNPlusOneTest`**
+  - 검증 내용: 관리자 전체 주문 목록(여러 사용자) 조회 쿼리 수 == 1 (`@EntityGraph` 제거 시 4건으로 재현되는 변이 확인 완료)
+  - 방식: Hibernate Statistics
+- **`OrderApiControllerTest`**
+  - 검증 내용: 목록(USER 본인/ADMIN 전체) / 생성(가격 조작 무시, 재고 부족 409) / 상세(403/404) / 상태변경(403/잘못된 값 400) / 취소(중복 409, 완료 409)
+  - 방식: MockMvc + 실제 Security 체인 + H2
+- **`OrderPriceTamperingTest`**
+  - 검증 내용: `price=1`을 끼워 보내도 실제 단가(50,000원) 저장
+  - 방식: MockMvc + Security
+- **`OrderServiceTest`**
+  - 검증 내용: 주문+이력 함께 조회, 이미 취소된 주문 재취소 거부(재고 이중 복구 방지)
+  - 방식: Mockito 단위 테스트
+- **`OrderOptimisticLockHandlingTest`**
+  - 검증 내용: 낙관적 락 충돌 예외 시 3개 엔드포인트가 500 대신 안내 메시지 전달 (PR #27)
+  - 방식: MockMvc + `@MockitoBean OrderService`
+- **`ApiExceptionHandlerTest`**
+  - 검증 내용: 예외별 상태 코드/`code`/`message`, 405 JSON, 500 내부 정보 비노출
+  - 방식: 실제 `GET /api/auth/me` + 서비스 `@MockitoBean`이 예외를 던지게 함
+- **`ApiSecurityTest`**
+  - 검증 내용: `/api/**` 401 JSON, CSRF 쿠키 발급(401에도), `me` 응답(비밀번호 비노출), CSRF 누락/불일치 403·통과, 기존 화면 리다이렉트 회귀
+  - 방식: MockMvc + Security (실제 `/api/auth/me`)
+- **`ServiceExceptionTypeTest`**
+  - 검증 내용: 서비스가 `ResourceNotFoundException`/`DuplicateResourceException`을 던짐, `IllegalArgumentException` 하위 호환
+  - 방식: `@SpringBootTest`
+- **`AuthApiControllerTest`**
+  - 검증 내용: 회원가입(BCrypt, 중복 409, 검증 실패, role 끼워넣기 무시) / 로그인(세션 유지, 401, 사용자 열거 방지, **세션 ID·CSRF 재발급**) / 로그아웃(세션 무효화) / 각 CSRF 403
+  - 방식: MockMvc + 실제 Security 체인 + H2
+- **`ProductApiControllerTest`**
+  - 검증 내용: 목록(401, 이름순, 내부 필드 비노출) / 등록(ADMIN 201·저장, USER 403·미저장, **authority≠DB role → 403**, 중복 409, 검증 400, 재고 0 허용, id/version 무시, CSRF 403)
+  - 방식: MockMvc + 실제 Security 체인 + H2
+- **`DashboardApiControllerTest`**
+  - 검증 내용: USER 본인 통계 / ADMIN 전체 통계 / 비로그인 401 (403 케이스 없음 - 접근 차단 API가 아님)
+  - 방식: MockMvc + 실제 Security 체인 + H2
+- **`OrderHubSystemApplicationTests`**
+  - 검증 내용: 컨텍스트 로딩
+  - 방식: H2
 
 - 참고: Spring Boot 4.1.0에서는 `@DataJpaTest`/`@AutoConfigureMockMvc`를 쓸 수 없어서,
   `@SpringBootTest` + `EntityManager` / `MockMvcBuilders.webAppContextSetup().apply(springSecurity())`로 대체함
 
 **프론트(`front/`) 테스트** — `npm test` (Vitest)
 
-| 테스트 | 검증 내용 | 방식 |
-|---|---|---|
-| `src/api/client.test.ts` | CSRF 헤더 자동 첨부(POST)/미첨부(GET), 에러 응답→`ApiError` 변환(`fieldErrors` 포함), 401 콜백 호출, 204 안전 처리 | jsdom + `fetch` mock, CSRF 첨부 코드 제거 시 실패하는 변이 확인 완료 |
+- **`src/api/client.test.ts`**
+  - 검증 내용: CSRF 헤더 자동 첨부(POST)/미첨부(GET), 에러 응답→`ApiError` 변환(`fieldErrors` 포함), 401 콜백 호출, 204 안전 처리
+  - 방식: jsdom + `fetch` mock, CSRF 첨부 코드 제거 시 실패하는 변이 확인 완료
 
 ---
 
@@ -204,51 +267,71 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 
 **1단계 — 리팩터링/문서 이동/HANDOVER (모두 main 머지 완료)**
 
-| PR | 내용 |
-|---|---|
-| #21 | OrderService 리팩터링(`findOrder`/`validateOrderAccess`/`isAdmin` 추출, `getOrderDetail()`, 재취소 시 `IllegalStateException`, `OrderServiceTest`), `study_1~4.md` → `study/`, `process_1.md` → `process/` 이동 |
-| #22 | `CLAUDE.md` 추가 (작업 규칙) |
-| #23 | `process/process_20260927.md` (가격 조작 취약점 수정 과정) |
-| #24 | `result/HANDOVER.md` 추가/정정 (PR 머지 상태 반영) |
+- **#21**: OrderService 리팩터링(`findOrder`/`validateOrderAccess`/`isAdmin` 추출, `getOrderDetail()`, 재취소 시 `IllegalStateException`, `OrderServiceTest`), `study_1~4.md` → `study/`, `process_1.md` → `process/` 이동
+- **#22**: `CLAUDE.md` 추가 (작업 규칙)
+- **#23**: `process/process_20260927.md` (가격 조작 취약점 수정 과정)
+- **#24**: `result/HANDOVER.md` 추가/정정 (PR 머지 상태 반영)
 
 - ⚠️ #21의 `6bfb82d`에는 파일 이동(rename)과 코드 수정이 섞여 있음 — 이미 머지되어 이력만 덜 깔끔할 뿐 결과물엔 문제 없음
 
 **2단계 — HANDOVER 남은 과제 처리 (PR 4개, 모두 main 머지 완료 — 상세: `process/process_20260927_2.md`)**
 
-| PR | 브랜치 | 내용 |
-|---|---|---|
-| #25 | `claude/repo-cleanup` | `MOBILE_TEST.md` 삭제, `.gitignore`에 `tmp/`·`output/`·`deps.txt` 추가 |
-| #26 | `claude/fix-price-tampering-test` | `OrderPriceTamperingTest`를 테스트 사용자 기준 조회로 변경 |
-| #27 | `claude/optimistic-lock-handling` | 낙관적 락 충돌 안내 메시지 + `OrderOptimisticLockHandlingTest` (Red→Green) |
-| #28 | `claude/docs-sync` | study_1/2 정정, `study_20260927.md`, `process_20260927_2.md`, `CLAUDE.md` 공백 변경, HANDOVER 갱신 |
+- **#25**
+  - 브랜치: `claude/repo-cleanup`
+  - 내용: `MOBILE_TEST.md` 삭제, `.gitignore`에 `tmp/`·`output/`·`deps.txt` 추가
+- **#26**
+  - 브랜치: `claude/fix-price-tampering-test`
+  - 내용: `OrderPriceTamperingTest`를 테스트 사용자 기준 조회로 변경
+- **#27**
+  - 브랜치: `claude/optimistic-lock-handling`
+  - 내용: 낙관적 락 충돌 안내 메시지 + `OrderOptimisticLockHandlingTest` (Red→Green)
+- **#28**
+  - 브랜치: `claude/docs-sync`
+  - 내용: study_1/2 정정, `study_20260927.md`, `process_20260927_2.md`, `CLAUDE.md` 공백 변경, HANDOVER 갱신
 
 **3단계 — 프론트/백엔드 분리 0~2단계: API 명세 설계 ~ 도메인별 REST API 전환 (PR #29~#36, 모두 main 머지 완료)**
 
 상세 계획·결정 사항은 `result/idea.md`, API 명세는 `result/api-spec.md` 참고.
 
-| PR | 브랜치 | 내용 |
-|---|---|---|
-| #29 | `claude/handover-update` | HANDOVER: PR #25~#28 머지 완료 반영 |
-| #30 | `claude/idea-frontend-separation` | `result/idea.md` 추가 — 프론트/백엔드 분리 아이디어와 단계별 계획 |
-| #31 | `claude/api-contract` | **0단계** API 계약 설계 — `result/api-spec.md`(명세 v0.1), `study_20260927_2.md`, `process_20260927_3.md` |
-| #32 | `claude/api-foundation` | **1단계** `/api/**` 기반 장치 — 세분화 예외(`ResourceNotFoundException`/`DuplicateResourceException`), `@RestControllerAdvice`+프레임워크 예외 리졸버, `/api/**` Security 체인(401/403 JSON), CSRF 쿠키, 실제 `GET /api/auth/me`. *리뷰 반영: 처음엔 테스트 전용 임시 컨트롤러였으나 "버려질 코드/실제 동작 미검증" 지적을 받아 실제 엔드포인트 기반으로 재구성* |
-| #33 | `claude/api-auth` | **2-1단계** 인증 API — 회원가입/로그인/로그아웃, **세션 ID·CSRF 토큰 재발급**(세션 고정 방어, 변이 확인), 사용자 열거 방지 |
-| #34 | `claude/api-products` | **2-2단계** 상품 API — `GET/POST /api/products`, 관리자 검사는 서비스에만 유지(URL 이중 방어 없음, DB role 기준 증명) |
-| #35 | `claude/api-orders` | **2-3단계** 주문 API — 목록/생성/상세/상태변경/취소, `@EntityGraph`로 관리자 목록 N+1 해결(변이 확인) |
-| #36 | `claude/api-dashboard` | **2-4단계** 대시보드 API — `GET /api/dashboard`. **2단계(도메인별 API 전환) 전체 완료** |
+- **#29**
+  - 브랜치: `claude/handover-update`
+  - 내용: HANDOVER: PR #25~#28 머지 완료 반영
+- **#30**
+  - 브랜치: `claude/idea-frontend-separation`
+  - 내용: `result/idea.md` 추가 — 프론트/백엔드 분리 아이디어와 단계별 계획
+- **#31**
+  - 브랜치: `claude/api-contract`
+  - 내용: **0단계** API 계약 설계 — `result/api-spec.md`(명세 v0.1), `study_20260927_2.md`, `process_20260927_3.md`
+- **#32**
+  - 브랜치: `claude/api-foundation`
+  - 내용: **1단계** `/api/**` 기반 장치 — 세분화 예외(`ResourceNotFoundException`/`DuplicateResourceException`), `@RestControllerAdvice`+프레임워크 예외 리졸버, `/api/**` Security 체인(401/403 JSON), CSRF 쿠키, 실제 `GET /api/auth/me`. *리뷰 반영: 처음엔 테스트 전용 임시 컨트롤러였으나 "버려질 코드/실제 동작 미검증" 지적을 받아 실제 엔드포인트 기반으로 재구성*
+- **#33**
+  - 브랜치: `claude/api-auth`
+  - 내용: **2-1단계** 인증 API — 회원가입/로그인/로그아웃, **세션 ID·CSRF 토큰 재발급**(세션 고정 방어, 변이 확인), 사용자 열거 방지
+- **#34**
+  - 브랜치: `claude/api-products`
+  - 내용: **2-2단계** 상품 API — `GET/POST /api/products`, 관리자 검사는 서비스에만 유지(URL 이중 방어 없음, DB role 기준 증명)
+- **#35**
+  - 브랜치: `claude/api-orders`
+  - 내용: **2-3단계** 주문 API — 목록/생성/상세/상태변경/취소, `@EntityGraph`로 관리자 목록 N+1 해결(변이 확인)
+- **#36**
+  - 브랜치: `claude/api-dashboard`
+  - 내용: **2-4단계** 대시보드 API — `GET /api/dashboard`. **2단계(도메인별 API 전환) 전체 완료**
 
 - ⚠️ **머지 정책 변경**: `CLAUDE.md` Git 규칙이 "PR로 머지한다" → "PR을 생성한다(직접 메인 브랜치 머지 금지)"로 바뀌었다. #29~#35는 세션이 `gh pr merge`로 직접 머지했고, #36 PR을 만든 직후 사용자가 이 규칙을 명시적으로 확인해 줬다(#36은 세션이 머지하지 않았고, 확인 시점엔 이미 머지되어 있었다). **#37부터는 PR 생성까지만 하고 머지는 하지 않는다.**
 
-| PR | 브랜치 | 내용 |
-|---|---|---|
-| #37 | `claude/handover-update-2` | HANDOVER: 프론트 분리 0~2단계(PR #29~36) 반영, 머지 정책 변경 기록 |
+- **#37**
+  - 브랜치: `claude/handover-update-2`
+  - 내용: HANDOVER: 프론트 분리 0~2단계(PR #29~36) 반영, 머지 정책 변경 기록
 
 **4단계 — 프론트/백엔드 분리 3단계: React 프론트 골격 (PR #39, #40 — 모두 main 머지 완료)**
 
-| PR | 브랜치 | 내용 |
-|---|---|---|
-| #39 | `claude/front-scaffold` | `front/`에 Vite + React + TypeScript 프로젝트 생성. `/api` 프록시(→ `localhost:8082`), fetch 래퍼(`src/api/client.ts` — 쿠키 전송, CSRF 헤더 자동 첨부, 에러 변환, 401 공통 처리), `AuthContext`(TanStack Query로 `/api/auth/me` 조회), `RequireAuth` 가드, 실제 동작하는 로그인 화면 + 대시보드 데이터를 보여주는 홈 화면, 주문/상품은 4단계용 placeholder |
-| #40 | `claude/front-scaffold` (같은 브랜치에 이어서) | `CLAUDE.md` 수정 — **문서 네이밍 규칙 변경** (아래 참고), Git 규칙 표현 정리 |
+- **#39**
+  - 브랜치: `claude/front-scaffold`
+  - 내용: `front/`에 Vite + React + TypeScript 프로젝트 생성. `/api` 프록시(→ `localhost:8082`), fetch 래퍼(`src/api/client.ts` — 쿠키 전송, CSRF 헤더 자동 첨부, 에러 변환, 401 공통 처리), `AuthContext`(TanStack Query로 `/api/auth/me` 조회), `RequireAuth` 가드, 실제 동작하는 로그인 화면 + 대시보드 데이터를 보여주는 홈 화면, 주문/상품은 4단계용 placeholder
+- **#40**
+  - 브랜치: `claude/front-scaffold` (같은 브랜치에 이어서)
+  - 내용: `CLAUDE.md` 수정 — **문서 네이밍 규칙 변경** (아래 참고), Git 규칙 표현 정리
 
 - 단위 테스트 6건(`client.test.ts`) + 변이 확인(CSRF 헤더 첨부 코드를 빼면 실패하는지 확인)
 - `npm audit` 대응: `react-router-dom` v6→v7 업그레이드(CVE 해소), `vite`/`vitest`/`esbuild`의 개발 서버 전용 취약점은 근거를 남기고 수용
@@ -265,9 +348,9 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 
 **5단계 — 로컬 MySQL 접속 오류 수정 (PR #43)**
 
-| PR | 브랜치 | 내용 |
-|---|---|---|
-| #43 | `claude/fix-local-mysql-public-key-retrieval` | `./gradlew bootRun`으로 로컬 실행 시 `Public Key Retrieval is not allowed`로 DB 커넥션이 실패하던 문제 수정 — `application.yaml`에 `allowPublicKeyRetrieval=true` 추가(도커 설정엔 이미 있었으나 로컬 설정에만 누락). `study/study_3.md`에 원인/해결 섹션(12장) 추가 + 11장 예시 코드를 실제 `docker-compose.yml`과 동기화 |
+- **#43**
+  - 브랜치: `claude/fix-local-mysql-public-key-retrieval`
+  - 내용: `./gradlew bootRun`으로 로컬 실행 시 `Public Key Retrieval is not allowed`로 DB 커넥션이 실패하던 문제 수정 — `application.yaml`에 `allowPublicKeyRetrieval=true` 추가(도커 설정엔 이미 있었으나 로컬 설정에만 누락). `study/study_3.md`에 원인/해결 섹션(12장) 추가 + 11장 예시 코드를 실제 `docker-compose.yml`과 동기화
 
 **⛔ 2026-10-04 결정: 프론트/백엔드 분리(React) 작업 중단, 화면 작업은 Thymeleaf로 복귀 (PR #45, main 반영 완료)**
 
@@ -319,17 +402,26 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
   - 한 과제의 범위는 PR 1개(하루 이내)로 작게 잡는다.
 - **주제별 아이디어**
 
-| 영역 | 과제 | 배우는 것 |
-|---|---|---|
-| DB | Flyway 도입(`ddl-auto: create` 제거), 주문 검색 인덱스 전후 `EXPLAIN` 비교 | 스키마 버전 관리, 실행 계획, 인덱스 설계 |
-| 정합성 | 결제 승인 + `Idempotency-Key`, 주문 상태 머신 | 멱등성, 허용 상태 전이 명시 |
-| 동시성 | 재고 예약 + 만료 스케줄러 | 취소와 만료의 경쟁 조건, 다중 인스턴스 중복 실행(ShedLock 등) |
-| 분산 | Transactional Outbox | 커밋/이벤트 발행 불일치, at-least-once, 소비자 멱등성 |
-| 장애 대응 | 느리거나 실패하는 가짜 결제 서버 | Timeout, Retry, Circuit Breaker, 보상 트랜잭션 |
-| 관측성 | Actuator + Prometheus + Grafana(docker-compose에 추가) | 지표 설계, HikariCP·JVM 지표, 부하 테스트 연계 |
-| 성능 | Redis 캐시, Rate Limit | 캐시 무효화, 로그인 브루트포스 방어 |
-| 배포 | GitHub Actions CI, 이미지 빌드, 롤백 | CI/CD, 배포 전략 |
-| 대량 처리 | Spring Batch 주문 CSV 일괄 등록 | 실패 행 격리, 재시작 가능한 Job |
+  - **DB**
+    - Flyway 도입(`ddl-auto: create` 제거) → 스키마 버전 관리
+    - 주문 검색 인덱스 전후 `EXPLAIN` 비교 → 실행 계획, 인덱스 설계
+  - **정합성**
+    - 결제 승인 + `Idempotency-Key` → 멱등성
+    - 주문 상태 머신 → 허용 상태 전이 명시
+  - **동시성**
+    - 재고 예약 + 만료 스케줄러 → 취소/만료 경쟁 조건, 다중 인스턴스 중복 실행(ShedLock 등)
+  - **분산**
+    - Transactional Outbox → 커밋/이벤트 발행 불일치, at-least-once, 소비자 멱등성
+  - **장애 대응**
+    - 느리거나 실패하는 가짜 결제 서버 → Timeout, Retry, Circuit Breaker, 보상 트랜잭션
+  - **관측성**
+    - Actuator + Prometheus + Grafana(docker-compose에 추가) → 지표 설계, HikariCP·JVM 지표
+  - **성능**
+    - Redis 캐시, Rate Limit → 캐시 무효화, 로그인 브루트포스 방어
+  - **배포**
+    - GitHub Actions CI, 이미지 빌드, 롤백 → CI/CD, 배포 전략
+  - **대량 처리**
+    - Spring Batch 주문 CSV 일괄 등록 → 실패 행 격리, 재시작 가능한 Job
 
 - **추천 순서(수정본)**: Flyway → 상태 머신 → 결제+멱등성 → **관측성(이 시점에 도입해 이후 과제마다 측정·개선)** → 재고 예약+스케줄러 → Outbox → 장애 주입 → CI/CD·Redis → 서비스 분리(마지막). 9단계 순서와 달리 관측성을 앞당긴 이유: 보류 중인 낙관적 락 충돌률 측정을 지표와 함께 보기 위함.
 - **학습 팁**: 측정 없이 최적화하지 않는다 / 가설을 먼저 적고 결과와 비교한다(부하 테스트 BCrypt 검산처럼) / 과제마다 실패 시나리오 체크리스트("서버가 중간에 죽으면? 요청이 두 번 오면? 외부가 응답하지 않으면?")를 둔다 / 인프라는 로컬 docker-compose에 MySQL→Redis→Prometheus→Grafana 순으로 하나씩 추가한다.

@@ -4,7 +4,7 @@
 > 지금까지의 기능 구현 · 학습 문서(`study/`) · 작업 기록(`process/`) · 남은 과제를 한 곳에 요약한 문서입니다.
 > 자세한 내용은 각 섹션에 적힌 원본 문서를 참고하세요.
 >
-> 작성일: 2026-09-27 (최종 갱신: 2026-09-29)
+> 작성일: 2026-09-27 (최종 갱신: 2026-10-27)
 
 ---
 
@@ -17,9 +17,9 @@
 5. [학습 문서 요약 (study/)](#5-학습-문서-요약-study)
 6. [작업 기록 요약 (process/, result.md)](#6-작업-기록-요약-process-resultmd)
 7. [테스트 현황](#7-테스트-현황)
-8. [최근 세션 작업 내역 (2026-09-27)](#8-최근-세션-작업-내역-2026-09-27)
+8. [최근 세션 작업 내역](#8-최근-세션-작업-내역)
 9. [남은 과제 / 알려진 이슈](#9-남은-과제--알려진-이슈)
-10. [작업 규칙 (CLAUDE.md 요약)](#10-작업-규칙-claudemd-요약)
+10. [작업 규칙 (AGENTS.md 요약)](#10-작업-규칙-agentsmd-요약)
 
 ---
 
@@ -198,9 +198,9 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 
 ---
 
-## 8. 최근 세션 작업 내역 (2026-09-27)
+## 8. 최근 세션 작업 내역
 
-이날 세션은 크게 세 단계였다.
+아래는 2026-09-27 이후 이어진 주요 세션과 작업을 시간순으로 정리한 내용이다.
 
 **1단계 — 리팩터링/문서 이동/HANDOVER (모두 main 머지 완료)**
 
@@ -286,12 +286,30 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 - 사용자가 스크립트 작동 원리(`SMOKE` 모드, 낙관적 락이 DB에서 실제로 충돌을 감지하는 방식)를 질문해 `study/study_optimistic-lock-db-mechanism.md`로 정리함 — `@Version` 컬럼/변경 감지/`WHERE version=?` UPDATE/타임라인/DB 엔진의 짧은 행 잠금까지
 - **⏸ 2026-10-04: 사용자 요청으로 실행 보류** — "우선 테스트는 냅두고 다른거부터 진행하자". `prefers-manual-run-instructions`에 따라 실행 자체는 원래도 사용자 몫이었지만, 지금은 **언제 재개할지도 보류 상태**. 재개 시: `k6 run --env SMOKE=1 loadtest/order_concurrency_test.js` → 본 실행 → 결과를 `result/order-concurrency-load-test-result.md`에 기록 → 그 결과로 A(현행 유지)/B(자동 재시도)/C(비관적 락) 판단 (`process/process_order-conflict-load-test.md`)
 
-**8단계 — 주문 목록 상태별 필터 (PR 예정, `claude/order-list-status-filter`)**
+**8단계 — 주문 목록 상태별 필터 (PR #49, main 반영 완료)**
 
 - 7단계(부하 테스트)는 보류하고 먼저 진행. 6단계 검색 기능에 상태 필터를 이어서 추가 — `OrderRepository.search/searchByUser`에 `status` 조건 추가, `OrderController.list`에 `status` 쿼리 파라미터, `templates/order/list.html`에 상태 `<select>`("전체" 포함)
 - **함정**: `<select>`의 "전체" 옵션이 `status=`(빈 문자열)로 제출되는데 `@RequestParam OrderStatus`로 바로 받으면 Spring이 `Enum.valueOf(OrderStatus.class, "")`를 시도하다 바인딩 예외가 남 — `String`으로 받아 직접 null 변환하는 방식으로 해결(상품명과 같은 패턴)
 - 테스트 3건 추가(상태 검색/전체/상품명+상태 조합) — `OrderListSearchTest` 총 8건, 전체 101건 통과
 - 상세: `process/process_order-list-search.md`(갱신), 개념: `study/study_order-list-search-by-name-and-date-range.md` §5(신규)
+
+**9단계 — 2026-10-27 백엔드·인프라 중심 학습 방향 논의 (구현 전)**
+
+- 사용자 학습 방향을 프론트엔드가 아닌 **백엔드와 인프라 중심**으로 확정했다. 앞으로는 단순 CRUD 추가보다 운영 환경의 정합성·장애·확장 문제를 기능으로 재현하고, 테스트와 문서로 원인과 해결 과정을 학습한다.
+- 가장 먼저 진행할 후보로 **결제 승인 시뮬레이션 + 멱등성(`Idempotency-Key`)**을 권장했다. 기존 주문·재고·트랜잭션·동시성 기능과 직접 연결되고, 이후 Outbox·메시지 큐·장애 복구·관측성으로 확장하기 좋기 때문이다.
+- 아직 특정 기능의 구현 착수나 상세 설계는 확정하지 않았다. 다음 세션에서 첫 과제를 함께 선택한 뒤 기존 규칙대로 TDD(Red → Green), 한국어 상세 주석, `study/`·`process/` 문서화를 병행한다.
+- 권장 학습 순서:
+  1. Flyway 도입 및 `ddl-auto: create` 제거
+  2. 주문 상태 머신과 허용 상태 전이 명시
+  3. 결제 승인 시뮬레이션 및 멱등성 키
+  4. 재고 예약·결제 만료·스케줄러와 다중 인스턴스 중복 실행 방지
+  5. Transactional Outbox와 소비자 멱등성
+  6. 외부 결제 장애 재현, Timeout·Retry·Circuit Breaker·보상 처리
+  7. Actuator·Micrometer·Prometheus·Grafana 기반 관측성
+  8. Redis 캐시·Rate Limit·분산 환경 실험
+  9. GitHub Actions 기반 CI/CD, 이미지 빌드·배포·롤백
+  10. 충분히 경계를 학습한 뒤 필요한 도메인만 서비스로 분리
+- 추가 후보: Spring Batch 기반 대량 주문 CSV 처리, 실패 행 격리·재시작 가능한 Job, 로그인/주문 API Rate Limit, DLQ와 관리자 수동 재처리 기능.
 
 ---
 
@@ -302,6 +320,14 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 
 **코드 관련**
 - [ ] 낙관적 락 충돌 처리는 **안내 메시지만** 적용됨. 충돌 빈도 측정 도구(`loadtest/order_concurrency_test.js`)는 준비되었으나 **사용자 요청으로 실행 보류 중**(2026-10-04) — 재개 시 충돌률을 보고 자동 재시도(새 트랜잭션·멱등성 고려) 또는 비관적 락(`findByIdForUpdate`) 전환 여부를 판단 (`study/study_20260927.md` §4, `study/study_optimistic-lock-db-mechanism.md`, `process/process_order-conflict-load-test.md`)
+
+**백엔드·인프라 학습 로드맵 (2026-10-27 논의, 구현 전)**
+- [ ] 다음 세션에서 첫 학습 과제를 선택하고 범위를 작게 정의한다. 권장 시작점은 **Flyway 기반 스키마 관리** 또는 **결제 승인 시뮬레이션 + 멱등성**이다.
+- [ ] 결제 과제를 선택하면 동일 `Idempotency-Key` 요청이 반복되어도 결제 레코드·재고 차감·주문 상태 변경이 한 번만 발생하는 회귀 테스트부터 작성한다.
+- [ ] 재고 예약 과제를 선택하면 예약 만료와 주문 취소가 동시에 실행되는 경쟁 조건, 여러 서버에서 스케줄러가 중복 실행되는 문제까지 단계적으로 검증한다.
+- [ ] Outbox 과제를 선택하면 DB 커밋과 이벤트 발행의 불일치, At-least-once 전달, 소비자 중복 처리와 재시도/DLQ를 학습 대상으로 삼는다.
+- [ ] 관측성 과제에서는 주문 성공·실패, 낙관적 락 충돌, 결제 재시도, Outbox 적체, HikariCP/JVM 지표를 수집하고 부하 테스트 결과와 연결한다.
+- [ ] 서비스 분리는 마지막 단계로 미룬다. 먼저 모놀리식 내부의 주문·결제·재고 경계와 실패 처리 방식을 충분히 검증한 뒤 분리 전후 복잡성을 비교한다.
 
 **⛔ 2026-10-03 결정: 프론트/백엔드 분리(React) 작업 중단, 화면 작업은 Thymeleaf로 복귀**
 
@@ -322,14 +348,14 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 - ~~5단계: 배포 통합 (`front/Dockerfile`, nginx 프록시)~~ — **중단**
 - ~~6단계: 기존 Thymeleaf 컨트롤러/템플릿 제거~~ — **중단 (오히려 Thymeleaf를 계속 쓰기로 함)**
 
-**다음 작업**: 주문 목록/생성/상세·취소, 상품, 대시보드 등 남은 화면 기능은 **기존 Thymeleaf 템플릿(`OrderController`, `ProductController` 등 화면용 컨트롤러 + `templates/`)**에 직접 추가/수정하는 방식으로 진행
+**다음 작업**: 백엔드·인프라 학습 로드맵에서 첫 과제를 사용자와 함께 선택한다. 화면 수정이 필요할 때만 **기존 Thymeleaf 템플릿(`OrderController`, `ProductController` 등 화면용 컨트롤러 + `templates/`)**을 사용하고 React 기능은 확장하지 않는다.
 
 **부하 테스트 후속 실험** — 6장 "미실행 후속 실험" 참고
 
 ---
 
-## 10. 작업 규칙 (CLAUDE.md 요약)
+## 10. 작업 규칙 (AGENTS.md 요약)
 
 - 코드: 한국어 상세 주석("왜"까지), 버그 수정 시 수정 전/후 + 참고 문서 링크, 회귀 테스트 필수
-- 문서: 개념 정리 → `study/`, 작업 과정 → `process/`. **새 파일명은 날짜 없이 영어 한줄 요약으로** (예: `study_react-frontend-scaffold.md`, PR #40 규칙 + 사용자 확인). 기존 순번/날짜 방식 파일은 그대로 유지
-- Git: `main` 직접 커밋 금지, `claude/<작업>` 브랜치 + PR **생성까지만** (2026-09-27 세션 중 규칙 변경 — **직접 메인 브랜치 머지 금지**, 머지는 사용자가 GitHub에서 직접 함), 한국어 커밋 메시지, 성격별 커밋 분리, 커밋 전 테스트 실행, 산출물 커밋 금지
+- 문서: 개념 정리 → `study/`, 작업 과정 → `process/`. 현재 `AGENTS.md`에 따라 새 파일명은 내용을 영어 한 줄로 요약하고 작성일(`yyyymmdd`)을 포함한다. 기존 순번/날짜 방식 파일은 그대로 유지
+- Git: `main` 직접 커밋 금지, `Codex/<작업-내용>` 브랜치 + PR **생성까지만** (**직접 main 머지 금지**, 머지는 사용자가 수행), 한국어 커밋 메시지, 성격별 커밋 분리, 커밋 전 관련 테스트 실행, 산출물 커밋 금지

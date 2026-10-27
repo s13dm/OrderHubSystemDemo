@@ -319,17 +319,26 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
   - 한 과제의 범위는 PR 1개(하루 이내)로 작게 잡는다.
 - **주제별 아이디어**
 
-| 영역 | 과제 | 배우는 것 |
-|---|---|---|
-| DB | Flyway 도입(`ddl-auto: create` 제거), 주문 검색 인덱스 전후 `EXPLAIN` 비교 | 스키마 버전 관리, 실행 계획, 인덱스 설계 |
-| 정합성 | 결제 승인 + `Idempotency-Key`, 주문 상태 머신 | 멱등성, 허용 상태 전이 명시 |
-| 동시성 | 재고 예약 + 만료 스케줄러 | 취소와 만료의 경쟁 조건, 다중 인스턴스 중복 실행(ShedLock 등) |
-| 분산 | Transactional Outbox | 커밋/이벤트 발행 불일치, at-least-once, 소비자 멱등성 |
-| 장애 대응 | 느리거나 실패하는 가짜 결제 서버 | Timeout, Retry, Circuit Breaker, 보상 트랜잭션 |
-| 관측성 | Actuator + Prometheus + Grafana(docker-compose에 추가) | 지표 설계, HikariCP·JVM 지표, 부하 테스트 연계 |
-| 성능 | Redis 캐시, Rate Limit | 캐시 무효화, 로그인 브루트포스 방어 |
-| 배포 | GitHub Actions CI, 이미지 빌드, 롤백 | CI/CD, 배포 전략 |
-| 대량 처리 | Spring Batch 주문 CSV 일괄 등록 | 실패 행 격리, 재시작 가능한 Job |
+  - **DB**
+    - Flyway 도입(`ddl-auto: create` 제거) → 스키마 버전 관리
+    - 주문 검색 인덱스 전후 `EXPLAIN` 비교 → 실행 계획, 인덱스 설계
+  - **정합성**
+    - 결제 승인 + `Idempotency-Key` → 멱등성
+    - 주문 상태 머신 → 허용 상태 전이 명시
+  - **동시성**
+    - 재고 예약 + 만료 스케줄러 → 취소/만료 경쟁 조건, 다중 인스턴스 중복 실행(ShedLock 등)
+  - **분산**
+    - Transactional Outbox → 커밋/이벤트 발행 불일치, at-least-once, 소비자 멱등성
+  - **장애 대응**
+    - 느리거나 실패하는 가짜 결제 서버 → Timeout, Retry, Circuit Breaker, 보상 트랜잭션
+  - **관측성**
+    - Actuator + Prometheus + Grafana(docker-compose에 추가) → 지표 설계, HikariCP·JVM 지표
+  - **성능**
+    - Redis 캐시, Rate Limit → 캐시 무효화, 로그인 브루트포스 방어
+  - **배포**
+    - GitHub Actions CI, 이미지 빌드, 롤백 → CI/CD, 배포 전략
+  - **대량 처리**
+    - Spring Batch 주문 CSV 일괄 등록 → 실패 행 격리, 재시작 가능한 Job
 
 - **추천 순서(수정본)**: Flyway → 상태 머신 → 결제+멱등성 → **관측성(이 시점에 도입해 이후 과제마다 측정·개선)** → 재고 예약+스케줄러 → Outbox → 장애 주입 → CI/CD·Redis → 서비스 분리(마지막). 9단계 순서와 달리 관측성을 앞당긴 이유: 보류 중인 낙관적 락 충돌률 측정을 지표와 함께 보기 위함.
 - **학습 팁**: 측정 없이 최적화하지 않는다 / 가설을 먼저 적고 결과와 비교한다(부하 테스트 BCrypt 검산처럼) / 과제마다 실패 시나리오 체크리스트("서버가 중간에 죽으면? 요청이 두 번 오면? 외부가 응답하지 않으면?")를 둔다 / 인프라는 로컬 docker-compose에 MySQL→Redis→Prometheus→Grafana 순으로 하나씩 추가한다.

@@ -152,6 +152,15 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 - **`study/study_4.md`**
   - 주제: **보안 — 가격 조작** (11장)
   - 핵심 내용: 신뢰 경계(Trust Boundary), OWASP A04 Insecure Design / Parameter Tampering, Mass Assignment와 차이, "검증 강화가 아니라 필드 제거", MockMvc로 HTTP 레벨 공격 재현 테스트
+- **`study/study_register-screen-flash-and-field-errors.md`**
+  - 주제: **회원가입 화면 — 필드별 오류 재사용 · 일회성 플래시 메시지**
+  - 핵심 내용: 클라이언트 쪽 재검증을 하지 않는 이유, `getFieldError()`로 필드별 오류를 한곳에서 찾기, 회원가입 성공→로그인 화면 1회성 성공 메시지 전달 구조
+- **`study/study_order-list-search-by-name-and-date-range.md`**
+  - 주제: **주문 목록 검색 — 선택적 조건 쿼리 · 상태 필터**
+  - 핵심 내용: 여러 선택적 조건을 하나의 `@Query`로 묶는 방법, 잘못된 기간(시작일>종료일) 검증 위치, `updatable=false`가 테스트에 끼친 영향, "전체" 옵션이 빈 문자열로 와서 enum 바인딩이 깨지는 문제와 해결
+- **`study/study_optimistic-lock-db-mechanism.md`**
+  - 주제: **낙관적 락이 DB 레벨에서 실제로 일어나는 일 · k6 smoke 모드**
+  - 핵심 내용: `@Version`은 평범한 컬럼일 뿐이라는 것, 조회→메모리 수정→커밋이 실제 `WHERE version=?` UPDATE로 바뀌는 과정, 두 트랜잭션 동시 진입 타임라인, "진짜 동시 덮어쓰기"가 물리적으로 불가능한 이유, `--env SMOKE=1`이 검증하는 범위
 
 ### 문서 전반에서 반복되는 핵심 원칙
 
@@ -183,6 +192,12 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 - `process_20260927_6.md` : 프론트/백엔드 분리 2-2단계(상품 API) — 서비스 권한 검사 유지 증명, 테스트 정렬 가정 오류와 수정
 - `process_20260927_5.md` : 프론트/백엔드 분리 2-1단계(인증 API) — 세션 고정 방어 구현, 변이 확인, 의사결정
 - `process_20260927_4.md` : 프론트/백엔드 분리 1단계(API 기반 장치) — 임시 컨트롤러 테스트 설계, 겪은 문제 3건과 원인
+
+### 날짜 없이 영어 슬러그로 지은 최근 문서 (PR #40 이후 네이밍 규칙)
+
+- `process/process_front-register-screen.md` : 3단계 첫 화면(회원가입) 구현 과정 — 진행 내용, 검증, 결정 사항, 남은 것
+- `process/process_order-list-search.md` : 주문 목록 상품명/주문일 기간/상태 검색 기능 구현 과정 (PR #46, #49) — 배경, 진행, 검증, 결정 사항
+- `process/process_order-conflict-load-test.md` : 주문 동시 생성 낙관적 락 충돌률 측정 설계 — 회원가입 부하 테스트 스크립트를 그대로 재사용할 수 없는 이유, 설계 결정, 실행 방법, 결과로 판단할 것 (실행은 보류 중)
 
 ### `result.md` — 실행 결과 (#1, 2026-08-30, MacBook Air)
 

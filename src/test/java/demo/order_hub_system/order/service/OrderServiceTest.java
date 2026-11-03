@@ -76,11 +76,73 @@ class OrderServiceTest {
         verifyNoInteractions(orderStatusHistoryRepository, productService);
     }
 
+    /**
+     * 상태 머신 — 종료 상태(COMPLETED)에서는 관리자도 상태를 되돌릴 수 없어야 한다.
+     *
+     * 수정 전 문제: cancel()은 COMPLETED 주문의 취소를 막지만, updateStatus()(관리자용 임의 상태 변경)는
+     * 같은 제약이 없어 관리자가 COMPLETED 주문을 PROCESSING으로 되돌릴 수 있었다.
+     * 완료 처리는 배송/정산이 끝났다는 의미라 되돌리면 이력·재고와 어긋난다.
+     * (참고: result/HANDOVER.md 9장 "주문 상태 머신과 허용 상태 전이 명시")
+     */
+    @Test
+    void updateStatusRejectsChangingAlreadyCompletedOrder() {
+        User admin = adminUser(1L);
+        Order order = order(10L, user(2L), OrderStatus.COMPLETED);
+
+        when(userRepository.findByUsername("admin")).thenReturn(Optional.of(admin));
+        when(orderRepository.findById(10L)).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> orderService.updateStatus(10L, OrderStatus.PROCESSING, "admin"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("완료 또는 취소된 주문은 상태를 변경할 수 없습니다");
+
+        verifyNoInteractions(orderStatusHistoryRepository, productService);
+    }
+
+    /** 위와 동일한 이유로, CANCELLED 주문도 다른 상태로 되돌릴 수 없어야 한다. */
+    @Test
+    void updateStatusRejectsChangingAlreadyCancelledOrder() {
+        User admin = adminUser(1L);
+        Order order = order(10L, user(2L), OrderStatus.CANCELLED);
+
+        when(userRepository.findByUsername("admin")).thenReturn(Optional.of(admin));
+        when(orderRepository.findById(10L)).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> orderService.updateStatus(10L, OrderStatus.COMPLETED, "admin"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("완료 또는 취소된 주문은 상태를 변경할 수 없습니다");
+
+        verifyNoInteractions(orderStatusHistoryRepository, productService);
+    }
+
+    /** 동일 상태로의 "변경"은 종료 상태여도 허용된다(실질적인 전이가 아니라 아무 일도 하지 않음). */
+    @Test
+    void updateStatusAllowsNoOpOnAlreadyCompletedOrder() {
+        User admin = adminUser(1L);
+        Order order = order(10L, user(2L), OrderStatus.COMPLETED);
+
+        when(userRepository.findByUsername("admin")).thenReturn(Optional.of(admin));
+        when(orderRepository.findById(10L)).thenReturn(Optional.of(order));
+
+        orderService.updateStatus(10L, OrderStatus.COMPLETED, "admin");
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.COMPLETED);
+        verifyNoInteractions(orderStatusHistoryRepository, productService);
+    }
+
     private User user(Long id) {
         return User.builder()
                 .id(id)
                 .username("user")
                 .role(User.Role.USER)
+                .build();
+    }
+
+    private User adminUser(Long id) {
+        return User.builder()
+                .id(id)
+                .username("admin")
+                .role(User.Role.ADMIN)
                 .build();
     }
 

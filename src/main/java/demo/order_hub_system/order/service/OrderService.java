@@ -172,7 +172,18 @@ public class OrderService {
      *   - 트랜잭션 범위 내에서 엔티티의 필드가 변경되면 commit 시 자동으로 UPDATE 쿼리 실행
      *   → 실제로는 @Transactional 을 붙여야 변경 감지가 작동함
      *
+     * 수정 전 문제: cancel()은 COMPLETED 주문의 취소를 막지만(상태 머신의 종료 상태 보호),
+     *   관리자용 임의 상태 변경인 이 메서드에는 같은 제약이 없었다. 그래서 관리자가
+     *   COMPLETED 주문을 PROCESSING으로, CANCELLED 주문을 COMPLETED로 되돌리는 등
+     *   "끝난 주문"을 다시 살릴 수 있었다. 완료/취소는 배송·재고·정산이 끝났다는 뜻이라
+     *   되돌리면 이미 쌓인 이력·재고 변동과 어긋난다.
+     * 수정 내용: 변경 전 상태가 종료 상태(COMPLETED, CANCELLED)이면서 실제로 다른 상태로
+     *   바꾸려는 경우에만 거부한다. 같은 상태를 다시 선택하는 것(no-op)은 그대로 허용한다
+     *   (아래에서 previousStatus != status일 때만 이력을 기록하는 것과 같은 이유).
+     *   (참고: result/HANDOVER.md 9장 "주문 상태 머신과 허용 상태 전이 명시")
+     *
      * @throws AccessDeniedException 관리자가 아닌 경우
+     * @throws IllegalStateException 이미 종료(COMPLETED/CANCELLED)된 주문을 다른 상태로 바꾸려는 경우
      */
     @Transactional
     public void updateStatus(Long id, OrderStatus status, String username) {
@@ -183,6 +194,10 @@ public class OrderService {
         Order order = findOrder(id);
 
         OrderStatus previousStatus = order.getStatus();
+
+        if (previousStatus != status && isTerminal(previousStatus)) {
+            throw new IllegalStateException("완료 또는 취소된 주문은 상태를 변경할 수 없습니다");
+        }
 
         // setter 호출만 해도 트랜잭션 종료 시 자동으로 UPDATE 실행 (변경 감지)
         order.setStatus(status);
@@ -310,5 +325,14 @@ public class OrderService {
 
     private boolean isAdmin(User user) {
         return user.getRole() == User.Role.ADMIN;
+    }
+
+    /**
+     * 종료 상태 여부 — COMPLETED/CANCELLED는 더 이상 다른 상태로 전이될 수 없는 "끝난" 상태다.
+     * cancel()의 기존 체크(완료 주문 취소 불가, 이미 취소된 주문 재취소 불가)와 updateStatus()의
+     * 새 가드가 같은 개념(종료 상태 보호)을 쓰므로 한 곳에 모아 둔다.
+     */
+    private boolean isTerminal(OrderStatus status) {
+        return status == OrderStatus.COMPLETED || status == OrderStatus.CANCELLED;
     }
 }

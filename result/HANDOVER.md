@@ -89,6 +89,8 @@ git 커밋 순서 기준 (오래된 것 → 최신).
   - 관련 문서: study_20260927_2, study_20260927_2 §8
 - **14. 프론트/백엔드 분리 2단계: 인증/상품/주문/대시보드 REST API 전체 구현, 세션 고정 방어, N+1 해결(변이 확인 포함) (PR #33~#36)**
   - 관련 문서: study_20260927_3~6
+- **15. 주문 상태 머신 — 종료 상태(COMPLETED/CANCELLED) 전이 가드 (관리자용 `updateStatus()`)**
+  - 관련 문서: `study/study_order-status-transition-guard.md`
 
 ---
 
@@ -441,6 +443,15 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 - **추천 순서(수정본)**: Flyway → 상태 머신 → 결제+멱등성 → **관측성(이 시점에 도입해 이후 과제마다 측정·개선)** → 재고 예약+스케줄러 → Outbox → 장애 주입 → CI/CD·Redis → 서비스 분리(마지막). 9단계 순서와 달리 관측성을 앞당긴 이유: 보류 중인 낙관적 락 충돌률 측정을 지표와 함께 보기 위함.
 - **학습 팁**: 측정 없이 최적화하지 않는다 / 가설을 먼저 적고 결과와 비교한다(부하 테스트 BCrypt 검산처럼) / 과제마다 실패 시나리오 체크리스트("서버가 중간에 죽으면? 요청이 두 번 오면? 외부가 응답하지 않으면?")를 둔다 / 인프라는 로컬 docker-compose에 MySQL→Redis→Prometheus→Grafana 순으로 하나씩 추가한다.
 
+**11단계 — 2026-11-03 주문 상태 머신: 종료 상태 전이 가드 (코드+테스트+문서)**
+
+- "간단한 개발 데모를 보여달라"는 요청에, 10단계 로드맵 2번("주문 상태 머신") 중 가장 작고 명확한 조각부터 구현했다.
+- `cancel()`은 COMPLETED 주문의 취소를 막지만 관리자용 `updateStatus()`엔 같은 제약이 없어, 관리자가 COMPLETED/CANCELLED 주문을 다른 상태로 되돌릴 수 있던 버그를 발견 — `isTerminal()` 가드 추가로 차단, no-op(동일 상태 재설정)은 허용
+- Red(실패 테스트 3건) → Green 순서로 진행, `./gradlew test` 전체 통과로 회귀 없음 확인
+- **환경 이슈**: 이 컨테이너엔 JDK 21만 설치되어 있었고 프로젝트 toolchain은 17을 요구해 처음엔 빌드가 안 됐다 — `apt-get install openjdk-17-jdk-headless`로 해결(코드와 무관한 환경 문제). Gradle 의존성 다운로드 중 proxy `429` 일시 오류도 재시도로 해결
+- 상세: `process/process_order-status-transition-guard.md`, 개념: `study/study_order-status-transition-guard.md`
+- 전체 상태 전이표(예: PENDING→COMPLETED 직행 허용 여부)는 범위에 포함하지 않음 — 9장 참고
+
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -449,6 +460,7 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 - [x] ~~PR #25~#28 머지~~ (모두 완료)
 
 **코드 관련**
+- [ ] 주문 상태 머신: 종료 상태(COMPLETED/CANCELLED) 전이 가드만 추가됨(11단계). 전체 상태 전이표(어떤 상태에서 어떤 상태로 건너뛸 수 있는지)는 아직 명시되지 않음 — 필요해지면 `study/study_order-status-transition-guard.md`를 확장
 - [ ] 낙관적 락 충돌 처리는 **안내 메시지만** 적용됨. 충돌 빈도 측정 도구(`loadtest/order_concurrency_test.js`)는 준비되었으나 **사용자 요청으로 실행 보류 중**(2026-10-04) — 재개 시 충돌률을 보고 자동 재시도(새 트랜잭션·멱등성 고려) 또는 비관적 락(`findByIdForUpdate`) 전환 여부를 판단 (`study/study_20260927.md` §4, `study/study_optimistic-lock-db-mechanism.md`, `process/process_order-conflict-load-test.md`)
 
 **백엔드·인프라 학습 로드맵 (2026-10-27 논의, 구현 전)**

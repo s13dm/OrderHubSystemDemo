@@ -27,8 +27,10 @@
             padding: 0.5rem 1rem; background: transparent;
             border: 1px solid #3f3f3f; border-radius: 8px;
             color: #9ca3af; font-size: 0.875rem; text-decoration: none; transition: all 0.2s;
+            cursor: pointer; font-family: inherit;
         }
         .btn-logout:hover { border-color: #6366f1; color: #6366f1; }
+        .logout-form { margin: 0; }
 
         main { max-width: 1200px; margin: 0 auto; padding: 2.5rem 2rem; }
 
@@ -106,7 +108,11 @@
         </nav>
     </div>
     <div class="header-right">
-        <a th:href="@{/auth/logout}" class="btn-logout">로그아웃</a>
+        <!-- 로그아웃은 <a href>(GET)이 아니라 POST form이어야 한다 - SecurityConfig의
+             logout 필터는 POST만 매칭하므로 GET으로는 404가 난다 (dashboard.html 참고) -->
+        <form th:action="@{/auth/logout}" method="post" class="logout-form">
+            <button type="submit" class="btn-logout">로그아웃</button>
+        </form>
     </div>
 </header>
 

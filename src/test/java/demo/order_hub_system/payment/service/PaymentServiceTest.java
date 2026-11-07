@@ -1,0 +1,146 @@
+package demo.order_hub_system.payment.service;
+
+import demo.order_hub_system.order.entity.Order;
+import demo.order_hub_system.order.entity.OrderStatus;
+import demo.order_hub_system.order.service.OrderService;
+import demo.order_hub_system.payment.entity.Payment;
+import demo.order_hub_system.payment.repository.PaymentRepository;
+import demo.order_hub_system.user.entity.User;
+import demo.order_hub_system.user.repository.UserRepository;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.math.BigDecimal;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+/**
+ * PaymentService의 "같은 주문/다른 주문, 같은 키/다른 키"에 따른 분기 로직을 검증하는
+ * 순수 단위 테스트 (OrderServiceTest와 동일한 스타일 - Mockito로 DB 없이 빠르게 검증)
+ *
+ * 여기서는 동시성(DB unique 제약 위반 시 재조회) 분기는 다루지 않는다 - 그 부분은
+ * 실제 스레드와 실제 DB가 필요하므로 PaymentIdempotencyConcurrencyTest에서 검증한다.
+ */
+@ExtendWith(MockitoExtension.class)
+class PaymentServiceTest {
+
+    @Mock
+    private PaymentRepository paymentRepository;
+    @Mock
+    private PaymentWriter paymentWriter;
+    @Mock
+    private OrderService orderService;
+    @Mock
+    private UserRepository userRepository;
+
+    @InjectMocks
+    private PaymentService paymentService;
+
+    @Test
+    void sameIdempotencyKey_returnsExistingPaymentWithoutTouchingOrderOrWriter() {
+        // given: 이 키로 이미 승인 처리가 끝난 Payment가 있음
+        Payment existing = Payment.builder().id(100L).idempotencyKey("key-1").build();
+        when(paymentRepository.findByIdempotencyKey("key-1")).thenReturn(Optional.of(existing));
+
+        // when
+        Payment result = paymentService.approve(1L, "key-1", "user1");
+
+        // then: 그대로 반환하고, 주문 조회/저장/완료 처리는 전혀 건드리지 않는다(진짜 멱등 재생)
+        assertThat(result).isSameAs(existing);
+        verifyNoInteractions(orderService, paymentWriter, userRepository);
+    }
+
+    @Test
+    void alreadyPaidOrder_withDifferentKey_throwsConflict() {
+        User user = user(1L, "user1");
+        Order order = order(10L, user, OrderStatus.PENDING);
+
+        when(paymentRepository.findByIdempotencyKey("key-2")).thenReturn(Optional.empty());
+        when(orderService.getOrder(10L, "user1")).thenReturn(order);
+        when(userRepository.findByUsername("user1")).thenReturn(Optional.of(user));
+        when(paymentRepository.findByOrder(order))
+                .thenReturn(Optional.of(Payment.builder().id(999L).build())); // 다른 키로 이미 결제됨
+
+        assertThatThrownBy(() -> paymentService.approve(10L, "key-2", "user1"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("이미 결제된 주문입니다");
+
+        verify(paymentWriter, never()).insert(any(), any(), any());
+        verify(orderService, never()).completeAfterPayment(any(), any());
+    }
+
+    @Test
+    void cancelledOrder_rejectsPayment() {
+        User user = user(1L, "user1");
+        Order order = order(10L, user, OrderStatus.CANCELLED);
+
+        when(paymentRepository.findByIdempotencyKey("key-3")).thenReturn(Optional.empty());
+        when(orderService.getOrder(10L, "user1")).thenReturn(order);
+        when(userRepository.findByUsername("user1")).thenReturn(Optional.of(user));
+        when(paymentRepository.findByOrder(order)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> paymentService.approve(10L, "key-3", "user1"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("취소된 주문은 결제할 수 없습니다");
+
+        verify(paymentWriter, never()).insert(any(), any(), any());
+    }
+
+    @Test
+    void completedOrder_rejectsPayment() {
+        User user = user(1L, "user1");
+        Order order = order(10L, user, OrderStatus.COMPLETED);
+
+        when(paymentRepository.findByIdempotencyKey("key-4")).thenReturn(Optional.empty());
+        when(orderService.getOrder(10L, "user1")).thenReturn(order);
+        when(userRepository.findByUsername("user1")).thenReturn(Optional.of(user));
+        when(paymentRepository.findByOrder(order)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> paymentService.approve(10L, "key-4", "user1"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("이미 완료된 주문입니다");
+    }
+
+    @Test
+    void newPayment_savesAndCompletesOrder() {
+        User user = user(1L, "user1");
+        Order order = order(10L, user, OrderStatus.PENDING);
+        Payment saved = Payment.builder().id(200L).idempotencyKey("key-5").build();
+
+        when(paymentRepository.findByIdempotencyKey("key-5")).thenReturn(Optional.empty());
+        when(orderService.getOrder(10L, "user1")).thenReturn(order);
+        when(userRepository.findByUsername("user1")).thenReturn(Optional.of(user));
+        when(paymentRepository.findByOrder(order)).thenReturn(Optional.empty());
+        when(paymentWriter.insert(eq(order), eq("key-5"), eq(user))).thenReturn(saved);
+
+        Payment result = paymentService.approve(10L, "key-5", "user1");
+
+        assertThat(result).isSameAs(saved);
+        verify(orderService).completeAfterPayment(order, user);
+    }
+
+    private User user(Long id, String username) {
+        return User.builder().id(id).username(username).role(User.Role.USER).build();
+    }
+
+    private Order order(Long id, User user, OrderStatus status) {
+        return Order.builder()
+                .id(id)
+                .user(user)
+                .quantity(1)
+                .price(BigDecimal.valueOf(1000))
+                .status(status)
+                .build();
+    }
+}

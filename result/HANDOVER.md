@@ -4,7 +4,7 @@
 > 지금까지의 기능 구현 · 학습 문서(`study/`) · 작업 기록(`process/`) · 남은 과제를 한 곳에 요약한 문서입니다.
 > 자세한 내용은 각 섹션에 적힌 원본 문서를 참고하세요.
 >
-> 작성일: 2026-09-27 (최종 갱신: 2026-10-27)
+> 작성일: 2026-09-27 (최종 갱신: 2026-11-07)
 
 ---
 
@@ -89,6 +89,8 @@ git 커밋 순서 기준 (오래된 것 → 최신).
   - 관련 문서: study_20260927_2, study_20260927_2 §8
 - **14. 프론트/백엔드 분리 2단계: 인증/상품/주문/대시보드 REST API 전체 구현, 세션 고정 방어, N+1 해결(변이 확인 포함) (PR #33~#36)**
   - 관련 문서: study_20260927_3~6
+- **15. 결제 승인 시뮬레이션 + 멱등성(Idempotency-Key) — `payment` 도메인 추가, REQUIRES_NEW 트랜잭션 분리, DB unique 제약으로 동시 요청 방어**
+  - 관련 문서: study_payment-approval-idempotency, process_payment-approval-idempotency
 
 ---
 
@@ -100,7 +102,8 @@ src/main/java/demo/order_hub_system/
 ├── config/     ApiSecurityConfig(/api/** 체인, @Order(1)), ApiSecurityHandlers, SpaCsrfTokenRequestHandler, CsrfCookieFilter (+ AuthenticationManager/세션 보호 전략/로그아웃 설정), SecurityConfig(화면용, @Order(2)), PasswordEncoderConfig(순환참조 회피용 분리), DataInitializer
 ├── user/       User(Role: USER/ADMIN), UserService(UserDetailsService 구현), AuthController, DashboardController, AuthApiController(/api/auth/** REST), DashboardApiController(/api/dashboard REST), dto/(RegisterRequest, LoginRequest, UserResponse, DashboardResponse)
 ├── product/    Product(@Version, decreaseStock/increaseStock 도메인 메서드), ProductService, ProductRepository(findByIdForUpdate), ProductApiController(/api/products REST), dto/(ProductCreateRequest, ProductResponse)
-└── order/      Order, OrderStatus, OrderStatusHistory, OrderService, OrderController, OrderApiController(/api/orders REST), dto/(OrderCreateRequest, OrderDetail, OrderResponse, OrderDetailResponse, OrderStatusChangeRequest)
+├── order/      Order, OrderStatus, OrderStatusHistory, OrderService(completeAfterPayment 포함), OrderController, OrderApiController(/api/orders REST), dto/(OrderCreateRequest, OrderDetail, OrderResponse, OrderDetailResponse, OrderStatusChangeRequest)
+└── payment/    Payment(order_id/idempotencyKey에 DB unique 제약), PaymentRepository, PaymentWriter(INSERT 전용, @Transactional REQUIRES_NEW), PaymentService(승인 멱등성 처리) — Thymeleaf 화면 전용(OrderController가 호출), /api/** 없음
 
 front/src/                         # React 프론트 (3단계, Vite + TypeScript)
 ├── api/         client.ts(fetch 래퍼: 쿠키/CSRF/에러/401), auth.ts, dashboard.ts, types.ts
@@ -110,7 +113,7 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 └── styles/      index.css (검정 테마 기반 최소 스타일)
 ```
 
-- **의존 방향**: `order → product`, `order → user`, `product → user` (product는 order를 모름 — 단방향)
+- **의존 방향**: `order → product`, `order → user`, `product → user`, `payment → order`, `payment → user` (각 화살표의 대상 쪽은 출발 쪽의 존재를 모름 — 단방향)
 - **권한 검사**: 서비스 계층에서 수동 검사 (`isAdmin()`, `validateOrderAccess()`). 화면의 `sec:authorize`는 UX용일 뿐
 - **예외 → 화면**: 서비스가 `IllegalArgumentException`/`IllegalStateException`/`AccessDeniedException`을 던지고,
   컨트롤러가 catch해서 Flash Attribute(`errorMsg`)로 보여주는 PRG 패턴
@@ -161,6 +164,9 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 - **`study/study_optimistic-lock-db-mechanism.md`**
   - 주제: **낙관적 락이 DB 레벨에서 실제로 일어나는 일 · k6 smoke 모드**
   - 핵심 내용: `@Version`은 평범한 컬럼일 뿐이라는 것, 조회→메모리 수정→커밋이 실제 `WHERE version=?` UPDATE로 바뀌는 과정, 두 트랜잭션 동시 진입 타임라인, "진짜 동시 덮어쓰기"가 물리적으로 불가능한 이유, `--env SMOKE=1`이 검증하는 범위
+- **`study/study_payment-approval-idempotency.md`**
+  - 주제: **결제 승인 멱등성(Idempotency)**
+  - 핵심 내용: "확인 후 생성"의 TOCTOU 레이스 컨디션, 요청 범위(idempotencyKey)/리소스 범위(주문당 결제 1건) DB unique 제약으로 최종 방어, INSERT 실패를 "같은 재시도" vs "진짜 충돌"로 구분해 응답, `REQUIRES_NEW`로 트랜잭션을 분리하는 이유와 self-invocation 함정, 변이 확인으로 `UnexpectedRollbackException` 재현
 
 ### 문서 전반에서 반복되는 핵심 원칙
 
@@ -198,6 +204,7 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 - `process/process_front-register-screen.md` : 3단계 첫 화면(회원가입) 구현 과정 — 진행 내용, 검증, 결정 사항, 남은 것
 - `process/process_order-list-search.md` : 주문 목록 상품명/주문일 기간/상태 검색 기능 구현 과정 (PR #46, #49) — 배경, 진행, 검증, 결정 사항
 - `process/process_order-conflict-load-test.md` : 주문 동시 생성 낙관적 락 충돌률 측정 설계 — 회원가입 부하 테스트 스크립트를 그대로 재사용할 수 없는 이유, 설계 결정, 실행 방법, 결과로 판단할 것 (실행은 보류 중)
+- `process/process_payment-approval-idempotency.md` : 결제 승인 시뮬레이션 + 멱등성 구현 과정 — 범위를 좁힌 결정(항상 승인 성공, API 대신 화면 hidden input), TDD 순서, 동시성 테스트 설계와 변이 확인 결과
 
 ### `result.md` — 실행 결과 (#1, 2026-08-30, MacBook Air)
 
@@ -264,9 +271,19 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 - **`OrderHubSystemApplicationTests`**
   - 검증 내용: 컨텍스트 로딩
   - 방식: H2
+- **`PaymentServiceTest`**
+  - 검증 내용: 같은 idempotencyKey 재요청 시 기존 Payment 그대로 반환(멱등), 다른 키로 이미 결제된 주문 재시도 시 충돌 예외, 취소/완료 주문 결제 거부, 정상 승인 시 주문 완료 처리 호출
+  - 방식: Mockito 단위 테스트
+- **`PaymentIdempotencyConcurrencyTest`**
+  - 검증 내용: 같은 idempotencyKey로 동시 요청 2건 → Payment 1건만 생성, 주문 COMPLETED 전이 1건만 기록 (REQUIRES_NEW 제거 시 `UnexpectedRollbackException`으로 실패하는 변이 확인 완료)
+  - 방식: 실제 스레드 2개 + `CountDownLatch`
+- **`OrderControllerPaymentTest`**
+  - 검증 내용: 결제 승인 성공/이미 결제됨(409성)/타인 주문(403성) 3분기에서 500/403 대신 리다이렉트+Flash 메시지
+  - 방식: MockMvc + `@MockitoBean PaymentService`
 
 - 참고: Spring Boot 4.1.0에서는 `@DataJpaTest`/`@AutoConfigureMockMvc`를 쓸 수 없어서,
   `@SpringBootTest` + `EntityManager` / `MockMvcBuilders.webAppContextSetup().apply(springSecurity())`로 대체함
+- 전체 테스트: 110건 통과 (2026-11-07 기준)
 
 **프론트(`front/`) 테스트** — `npm test` (Vitest)
 
@@ -441,6 +458,14 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 - **추천 순서(수정본)**: Flyway → 상태 머신 → 결제+멱등성 → **관측성(이 시점에 도입해 이후 과제마다 측정·개선)** → 재고 예약+스케줄러 → Outbox → 장애 주입 → CI/CD·Redis → 서비스 분리(마지막). 9단계 순서와 달리 관측성을 앞당긴 이유: 보류 중인 낙관적 락 충돌률 측정을 지표와 함께 보기 위함.
 - **학습 팁**: 측정 없이 최적화하지 않는다 / 가설을 먼저 적고 결과와 비교한다(부하 테스트 BCrypt 검산처럼) / 과제마다 실패 시나리오 체크리스트("서버가 중간에 죽으면? 요청이 두 번 오면? 외부가 응답하지 않으면?")를 둔다 / 인프라는 로컬 docker-compose에 MySQL→Redis→Prometheus→Grafana 순으로 하나씩 추가한다.
 
+**11단계 — 결제 승인 시뮬레이션 + 멱등성(Idempotency-Key) 구현 (브랜치 `claude/payment-approval-idempotency`, PR 생성 예정)**
+
+- 10단계 로드맵의 추천 시작점 중 사용자가 "결제 승인 시뮬레이션 + 멱등성"을 선택해 구현했다. 새 패키지 `payment`(`Payment` 엔티티, `PaymentRepository`, `PaymentWriter`, `PaymentService`) 추가, `OrderService.completeAfterPayment()`로 결제 승인 후 상태 전이를 위임, `OrderController`에 `POST /orders/{id}/payments` + `order/detail.html`에 결제 정보/액션 카드 추가
+- **범위를 좁힌 결정**: 결제는 항상 승인 성공으로 시뮬레이션(실패/재시도/외부 PG 장애 재현은 로드맵 6번 항목으로 미룸, 그래서 `Payment`에 status enum 없음). `/api/**`는 건드리지 않고(React 트랙 중단 상태 유지), Idempotency-Key는 상세 페이지 렌더링 시 발급하는 hidden input으로 다룸(API 헤더 대신)
+- **동시성 처리**: `Payment.idempotencyKey`/`Payment.order`에 DB unique 제약으로 최종 방어, INSERT를 `PaymentWriter.insert()`의 `@Transactional(REQUIRES_NEW)`로 분리해 제약 위반 시 바깥 트랜잭션이 오염되지 않게 함(self-invocation 함정 때문에 별도 빈으로 분리). 변이 확인으로 REQUIRES_NEW를 빼면 `UnexpectedRollbackException`으로 실제 실패하는 것을 확인
+- 테스트 9건 추가(`PaymentServiceTest` 5, `PaymentIdempotencyConcurrencyTest` 1, `OrderControllerPaymentTest` 3) — 전체 110건 통과
+- 상세: `process/process_payment-approval-idempotency.md`, 개념: `study/study_payment-approval-idempotency.md`
+
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -451,10 +476,11 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 **코드 관련**
 - [ ] 낙관적 락 충돌 처리는 **안내 메시지만** 적용됨. 충돌 빈도 측정 도구(`loadtest/order_concurrency_test.js`)는 준비되었으나 **사용자 요청으로 실행 보류 중**(2026-10-04) — 재개 시 충돌률을 보고 자동 재시도(새 트랜잭션·멱등성 고려) 또는 비관적 락(`findByIdForUpdate`) 전환 여부를 판단 (`study/study_20260927.md` §4, `study/study_optimistic-lock-db-mechanism.md`, `process/process_order-conflict-load-test.md`)
 
-**백엔드·인프라 학습 로드맵 (2026-10-27 논의, 구현 전)**
-- [ ] 다음 세션에서 첫 학습 과제를 선택하고 범위를 작게 정의한다. 권장 시작점은 **Flyway 기반 스키마 관리** 또는 **결제 승인 시뮬레이션 + 멱등성**이다.
-- [ ] 학습 방식(10단계)에 따라 과제마다 **실패 시나리오 체크리스트와 가설**을 먼저 작성하고, 관측성(Actuator·Prometheus·Grafana)은 결제+멱등성 다음에 도입해 낙관적 락 충돌률 측정과 연결한다.
-- [ ] 결제 과제를 선택하면 동일 `Idempotency-Key` 요청이 반복되어도 결제 레코드·재고 차감·주문 상태 변경이 한 번만 발생하는 회귀 테스트부터 작성한다.
+**백엔드·인프라 학습 로드맵 (2026-10-27 논의, 11단계에서 결제+멱등성 구현 완료)**
+- [x] ~~결제 승인 시뮬레이션 + 멱등성~~ — 11단계에서 구현 완료 (`payment` 도메인, DB unique 제약 + REQUIRES_NEW, 테스트 9건)
+- [ ] 결제 승인은 **항상 성공**하도록 단순화했다. 승인 실패/재시도/외부 PG 장애 재현(로드맵 6번)은 아직 구현 전 — 이걸 하려면 `Payment`에 상태(enum)를 다시 도입해야 한다
+- [ ] 다음 학습 과제를 선택한다. 권장 후보는 **Flyway 기반 스키마 관리**, **주문 상태 머신(허용 전이 명시)**, 또는 관측성(Actuator·Prometheus·Grafana)이다.
+- [ ] 학습 방식(10단계)에 따라 과제마다 **실패 시나리오 체크리스트와 가설**을 먼저 작성하고, 관측성은 다음 과제 이후 도입해 낙관적 락 충돌률 측정과 연결한다.
 - [ ] 재고 예약 과제를 선택하면 예약 만료와 주문 취소가 동시에 실행되는 경쟁 조건, 여러 서버에서 스케줄러가 중복 실행되는 문제까지 단계적으로 검증한다.
 - [ ] Outbox 과제를 선택하면 DB 커밋과 이벤트 발행의 불일치, At-least-once 전달, 소비자 중복 처리와 재시도/DLQ를 학습 대상으로 삼는다.
 - [ ] 관측성 과제에서는 주문 성공·실패, 낙관적 락 충돌, 결제 재시도, Outbox 적체, HikariCP/JVM 지표를 수집하고 부하 테스트 결과와 연결한다.

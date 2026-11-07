@@ -4,6 +4,7 @@ import demo.order_hub_system.order.dto.OrderCreateRequest;
 import demo.order_hub_system.order.dto.OrderDetail;
 import demo.order_hub_system.order.entity.OrderStatus;
 import demo.order_hub_system.order.service.OrderService;
+import demo.order_hub_system.payment.service.PaymentService;
 import demo.order_hub_system.product.service.ProductService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.time.LocalDate;
+import java.util.UUID;
 
 /**
  * 주문(Order) 관련 HTTP 요청을 처리하는 컨트롤러
@@ -51,6 +53,7 @@ public class OrderController {
 
     private final OrderService orderService;
     private final ProductService productService; // 주문 등록 폼의 상품 선택 목록 제공용
+    private final PaymentService paymentService; // 결제 승인/조회용
 
     // 낙관적 락 충돌 시 사용자에게 보여줄 메시지 - 3개 엔드포인트가 같은 문구를 쓰도록 상수로 통일
     private static final String OPTIMISTIC_LOCK_MSG = "다른 사용자가 동시에 처리했습니다. 다시 시도해 주세요";
@@ -169,9 +172,20 @@ public class OrderController {
                          @AuthenticationPrincipal UserDetails userDetails,
                          Model model) {
         OrderDetail orderDetail = orderService.getOrderDetail(id, userDetails.getUsername());
-        model.addAttribute("order", orderDetail.order());
+        var order = orderDetail.order();
+        model.addAttribute("order", order);
         model.addAttribute("statuses", OrderStatus.values()); // 상태 변경 select box용
         model.addAttribute("statusHistory", orderDetail.statusHistory());
+
+        // 결제 정보가 있으면 화면에 보여주고, 없고 아직 결제 가능한 상태(취소/완료 전)면
+        // "결제" 액션 카드와 함께 이번 페이지 렌더링에서만 쓸 멱등성 키를 새로 발급한다.
+        // 페이지를 새로 열 때마다 키가 바뀌지만, 같은 페이지에서 폼을 두 번 제출(더블클릭 등)하면
+        // 같은 숨은 필드 값이 그대로 다시 전송되므로 멱등성이 지켜진다.
+        var payment = paymentService.findApprovedPayment(order).orElse(null);
+        model.addAttribute("payment", payment);
+        if (payment == null && order.getStatus() != OrderStatus.CANCELLED && order.getStatus() != OrderStatus.COMPLETED) {
+            model.addAttribute("idempotencyKey", UUID.randomUUID().toString());
+        }
         return "order/detail"; // templates/order/detail.html
     }
 
@@ -198,6 +212,32 @@ public class OrderController {
             redirectAttributes.addFlashAttribute("errorMsg", OPTIMISTIC_LOCK_MSG);
         }
         return "redirect:/orders/" + id; // 상세 페이지로 리다이렉트
+    }
+
+    /**
+     * 결제 승인 요청 (POST /orders/{id}/payments)
+     *
+     * idempotencyKey는 상세 페이지(detail())가 렌더링 시점에 발급해 숨은 필드로 내려준 값을
+     * 그대로 되돌려받는다. 사용자가 같은 페이지에서 버튼을 두 번 누르거나 네트워크 문제로
+     * 폼이 재전송돼도 같은 키가 전달되므로, PaymentService가 두 번째 요청을 "재시도"로 보고
+     * 기존 결제 결과를 그대로 돌려준다(새 결제가 중복 생성되지 않음).
+     *
+     * Order에는 Product처럼 @Version이 없으므로(재고만 낙관적 락 대상) 여기서는
+     * ObjectOptimisticLockingFailureException을 catch할 필요가 없다.
+     * (참고: study/study_payment-approval-idempotency.md)
+     */
+    @PostMapping("/{id}/payments")
+    public String approvePayment(@PathVariable Long id,
+                                  @RequestParam String idempotencyKey,
+                                  @AuthenticationPrincipal UserDetails userDetails,
+                                  RedirectAttributes redirectAttributes) {
+        try {
+            paymentService.approve(id, idempotencyKey, userDetails.getUsername());
+            redirectAttributes.addFlashAttribute("successMsg", "결제가 승인되었습니다");
+        } catch (AccessDeniedException | IllegalStateException e) {
+            redirectAttributes.addFlashAttribute("errorMsg", e.getMessage());
+        }
+        return "redirect:/orders/" + id;
     }
 
     /**

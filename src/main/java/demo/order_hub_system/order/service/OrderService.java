@@ -231,6 +231,34 @@ public class OrderService {
     }
 
     /**
+     * 결제 승인 후 주문을 완료 처리 (PaymentService가 호출)
+     *
+     * 상태 전이 자체는 OrderService가 책임진다 - "주문 상태를 누가 어떻게 바꿀 수 있는가"라는
+     * 규칙이 updateStatus()/cancel()처럼 이 클래스 한 곳에 모여 있어야, 나중에 전이 규칙이
+     * 바뀌어도(예: 허용 상태 전이 명시 - 백엔드 로드맵 2번) 고칠 곳이 한 곳으로 유지된다.
+     * PaymentService는 "결제가 승인됐다"는 사실만 전달하고, 그걸로 주문을 어떻게 바꿀지는
+     * 여기서 결정한다 (의존 방향: payment → order, 반대가 아님).
+     *
+     * 이미 COMPLETED인 주문이면 아무것도 하지 않고 조용히 리턴한다:
+     *   PaymentService.approve()가 같은 idempotencyKey로 재시도된 요청에 대해 기존 Payment를
+     *   그대로 반환할 때는 이 메서드를 다시 호출하지 않지만, 혹시라도 재진입하더라도
+     *   상태 변경 이력에 "COMPLETED → COMPLETED" 같은 의미 없는 기록이 중복으로 쌓이지 않게
+     *   방어적으로 멱등하게 만들어 둔다.
+     *
+     * @param order 결제가 승인된 주문
+     * @param actor 결제를 승인한 사용자 (상태 변경 이력에 "누가"로 기록됨)
+     */
+    @Transactional
+    public void completeAfterPayment(Order order, User actor) {
+        if (order.getStatus() == OrderStatus.COMPLETED) {
+            return;
+        }
+        OrderStatus previousStatus = order.getStatus();
+        order.setStatus(OrderStatus.COMPLETED); // 변경 감지로 UPDATE 자동 실행
+        recordStatusHistory(order, previousStatus, OrderStatus.COMPLETED, actor);
+    }
+
+    /**
      * 상태 변경 이력 저장 헬퍼
      *
      * create/updateStatus/cancel 3곳에서 공통으로 사용

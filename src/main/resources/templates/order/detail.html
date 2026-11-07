@@ -144,6 +144,34 @@
         <div class="note-box" th:text="${order.orderNote}"></div>
     </div>
 
+    <!-- 결제 정보: 이미 승인된 결제가 있을 때만 표시 -->
+    <div class="card" th:if="${payment != null}">
+        <h3>결제 정보</h3>
+        <div class="info-item">
+            <span class="key">승인 금액</span>
+            <span class="value" th:text="${#numbers.formatDecimal(payment.amount,1,'COMMA',0,'POINT')} + '원'"></span>
+        </div>
+        <div class="info-item">
+            <span class="key">승인자</span>
+            <span class="value" th:text="${payment.approvedBy.username}"></span>
+        </div>
+        <div class="info-item">
+            <span class="key">승인 시각</span>
+            <span class="value" th:text="${#temporals.format(payment.approvedAt,'yyyy-MM-dd HH:mm:ss')}"></span>
+        </div>
+    </div>
+
+    <!-- 결제 액션: 아직 결제되지 않았고(payment == null) 취소/완료 상태가 아닐 때만 표시 -->
+    <div class="action-card" th:if="${payment == null and idempotencyKey != null}">
+        <h3>결제</h3>
+        <form th:action="@{/orders/{id}/payments(id=${order.id})}" method="post">
+            <!-- 이 페이지가 렌더링될 때 발급된 멱등성 키. 버튼을 두 번 눌러도 같은 값이 전송되어
+                 서버가 "같은 요청의 재시도"로 인식하고 결제를 중복 생성하지 않는다. -->
+            <input type="hidden" name="idempotencyKey" th:value="${idempotencyKey}" />
+            <button type="submit" class="btn-primary">결제 승인 요청</button>
+        </form>
+    </div>
+
     <!-- 상태 변경 이력 타임라인: 언제/누가/어떤 상태 → 어떤 상태로 변경했는지 최신순 표시 -->
     <div class="card" th:if="${not #lists.isEmpty(statusHistory)}">
         <h3>상태 변경 이력</h3>

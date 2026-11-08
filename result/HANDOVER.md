@@ -93,6 +93,8 @@ git 커밋 순서 기준 (오래된 것 → 최신).
   - 관련 문서: study_payment-approval-idempotency, process_payment-approval-idempotency
 - **16. 주문 상태 머신 — 종료 상태(COMPLETED/CANCELLED) 전이 가드 (관리자용 `updateStatus()`, PR #55)**
   - 관련 문서: `study/study_order-status-transition-guard.md`, `process/process_order-status-transition-guard.md`
+- **17. React 프론트(`front/`) 제거 + 코드 주석의 React/프론트 언급 정리 (REST API `/api/**`는 유지)**
+  - 관련 문서: 이 문서 8장 14단계
 
 ---
 
@@ -106,13 +108,6 @@ src/main/java/demo/order_hub_system/
 ├── product/    Product(@Version, decreaseStock/increaseStock 도메인 메서드), ProductService, ProductRepository(findByIdForUpdate), ProductApiController(/api/products REST), dto/(ProductCreateRequest, ProductResponse)
 ├── order/      Order, OrderStatus, OrderStatusHistory, OrderService(completeAfterPayment 포함), OrderController, OrderApiController(/api/orders REST), dto/(OrderCreateRequest, OrderDetail, OrderResponse, OrderDetailResponse, OrderStatusChangeRequest)
 └── payment/    Payment(order_id/idempotencyKey에 DB unique 제약), PaymentRepository, PaymentWriter(INSERT 전용, @Transactional REQUIRES_NEW), PaymentService(승인 멱등성 처리) — Thymeleaf 화면 전용(OrderController가 호출), /api/** 없음
-
-front/src/                         # React 프론트 (3단계, Vite + TypeScript)
-├── api/         client.ts(fetch 래퍼: 쿠키/CSRF/에러/401), auth.ts, dashboard.ts, types.ts
-├── context/     AuthContext.tsx (TanStack Query로 /api/auth/me 조회, 로그인/로그아웃 mutation)
-├── pages/       LoginPage(실동작), HomePage(실동작, 대시보드 표시), PlaceholderPage(4단계 예정)
-├── RequireAuth.tsx, App.tsx, main.tsx
-└── styles/      index.css (검정 테마 기반 최소 스타일)
 ```
 
 - **의존 방향**: `order → product`, `order → user`, `product → user`, `payment → order`, `payment → user` (각 화살표의 대상 쪽은 출발 쪽의 존재를 모름 — 단방향)
@@ -285,13 +280,9 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 
 - 참고: Spring Boot 4.1.0에서는 `@DataJpaTest`/`@AutoConfigureMockMvc`를 쓸 수 없어서,
   `@SpringBootTest` + `EntityManager` / `MockMvcBuilders.webAppContextSetup().apply(springSecurity())`로 대체함
-- 전체 테스트: 110건 통과 (2026-11-07 기준)
+- 전체 테스트: 113건 (2026-11-08 기준, 실행 순서에 따라 `DashboardApiControllerTest` 1건이 실패할 수 있음 — 9장 참고)
 
-**프론트(`front/`) 테스트** — `npm test` (Vitest)
-
-- **`src/api/client.test.ts`**
-  - 검증 내용: CSRF 헤더 자동 첨부(POST)/미첨부(GET), 에러 응답→`ApiError` 변환(`fieldErrors` 포함), 401 콜백 호출, 204 안전 처리
-  - 방식: jsdom + `fetch` mock, CSRF 첨부 코드 제거 시 실패하는 변이 확인 완료
+**프론트(`front/`) 테스트** — `front/`가 2026-11-08에 제거되어 더 이상 없다 (`client.test.ts`, `fieldErrors.test.ts` 등 Vitest 테스트 포함). 과거 기록은 8장·`process/process_20260927_9.md` 참고
 
 ---
 
@@ -487,6 +478,15 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 - **참고 — 재발 방지**: "작업 끝 → HANDOVER.md 맨 끝에 추가" 규칙 때문에 브랜치를 동시에 여러 개 열면 이 파일에서 거의 매번 충돌한다. 브랜치를 오래 열어두지 않거나, 머지 직전에 `main`을 먼저 받아 HANDOVER.md만 마지막에 갱신하는 것이 좋다
 - 학습 문서(`study/`·`process/`)는 이 단계에서 새로 만들지 않음 (개념적 신규 내용 없음, 단순 병합 충돌 해결)
 
+
+**14단계 — 2026-11-08 React 프론트(`front/`) 제거 (브랜치 `claude/remove-react-front`)**
+
+- **배경**: 2026-10-03 React 작업 중단 이후에도 `front/`가 남아 있어, 학습 대상이 아닌 코드가 섞여 프로젝트가 복잡해 보였다. 사용자 요청으로 정리
+- **범위 결정 (사용자 선택)**: `front/`(추적 파일 23개) 삭제 + 남는 Java/테스트 코드 주석의 React·프론트 언급 정리. **REST API(`/api/**`), `ApiSecurityConfig`, API 테스트는 유지** — 이유: 낙관적 락 부하 테스트(`loadtest/order_concurrency_test.js`)가 `/api/orders`, `/api/auth/login` 등을 직접 호출하고, `RegisterRequest`·`CsrfCookieFilter` 등은 화면용 코드와 얽혀 있어 단순 삭제가 안 된다
+- **주석 정리**: Java 19개 파일(컨트롤러 4, 보안 설정 4, DTO 3, 예외 처리 2, 테스트 6)에서 "React 프론트용" → "REST 클라이언트용", "프론트가" → "클라이언트가" 등으로 바꾸고, "프론트 분리가 끝날 때까지 그대로 두고" 같은 더 이상 맞지 않는 문장은 삭제. Spring Security 공식 "SPA 가이드"를 가리키는 기술 용어와 클래스명 `SpaCsrfTokenRequestHandler`는 그대로 둠
+- **검증**: Gradle/Docker는 `front/`를 참조하지 않아 빌드 영향 없음. `./gradlew test` 전체 통과
+- **의도적으로 남긴 것**: `study/`·`process/`·`result/api-spec.md`·`result/idea.md`의 React 관련 서술은 당시 작업 기록이라 수정하지 않음 (코드가 아닌 이력)
+- **참고**: 이번 전체 실행에서는 지난번 실패하던 `DashboardApiControllerTest`가 통과했다 — 실행 순서에 따라 결과가 달라지는 테스트 격리 문제라는 추정과 일치(9장 항목은 유지)
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -516,7 +516,7 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 
 - 사용자 결정: "리액트로 실행 안 하고 앞으로 타임리프에 수정하는 걸로 하자 — 리액트는 테스트하기 힘드네"
 - **이유**: React 쪽 화면은 `npm run dev` 서버를 띄워 브라우저로 직접 확인해야 검증이 되는데, 기존 Thymeleaf 화면(서버 재시작만으로 바로 확인 가능)에 비해 테스트/검증 사이클이 번거로움
-- **범위**: 아래 0~3단계(PR #29~#42)는 이미 main에 머지되어 있으므로 **코드는 그대로 둔다** (롤백/삭제하지 않음). 다만 **앞으로 새 화면 기능은 `front/`(React)에 추가하지 않고, 기존 Thymeleaf 컨트롤러/템플릿(`src/main/resources/templates/`, 화면용 `*Controller`)에 직접 구현한다.**
+- **범위**: 아래 0~3단계(PR #29~#42)는 이미 main에 머지되어 있으므로 **코드는 그대로 둔다** (롤백/삭제하지 않음 — ※ 이후 2026-11-08에 `front/`는 삭제됨, 13·14단계 참고). 다만 **앞으로 새 화면 기능은 `front/`(React)에 추가하지 않고, 기존 Thymeleaf 컨트롤러/템플릿(`src/main/resources/templates/`, 화면용 `*Controller`)에 직접 구현한다.**
 - 아래 4~6단계(화면 구현/배포 통합/Thymeleaf 제거)는 **더 이상 진행하지 않음** — 취소선으로 표시
 
 **프론트/백엔드 분리 작업 이력 (중단됨, 기록용)** — 결정 사항과 단계별 계획은 `result/idea.md` 참고

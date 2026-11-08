@@ -28,10 +28,10 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 인증 관련 REST API 컨트롤러 (React 프론트용, /api/auth/**)
+ * 인증 관련 REST API 컨트롤러 (REST 클라이언트용, /api/auth/**)
  *
- * 기존 AuthController(@Controller, /auth/**)는 Thymeleaf 화면을 반환하는 컨트롤러다. 프론트 분리가 끝날 때까지
- * 병행해야 하므로 건드리지 않고, JSON을 반환하는 REST 컨트롤러를 별도 클래스로 둔다.
+ * 기존 AuthController(@Controller, /auth/**)는 Thymeleaf 화면을 반환하는 컨트롤러다. 이를 건드리지 않고,
+ * JSON을 반환하는 REST 컨트롤러를 별도 클래스로 둔다.
  * (@RestController = @Controller + @ResponseBody : 반환값을 뷰 이름이 아니라 JSON 본문으로 사용)
  *
  * 엔드포인트 (명세: result/api-spec.md 5-1):
@@ -57,7 +57,7 @@ public class AuthApiController {
     /**
      * 현재 로그인한 사용자 조회 (GET /api/auth/me)
      *
-     * 프론트가 이 API를 쓰는 두 가지 용도:
+     * 클라이언트(JS)가 이 API를 쓰는 두 가지 용도:
      *   1. 앱 시작 시 로그인 여부 확인 (200이면 로그인 상태, 401이면 로그인 화면으로)
      *   2. 비로그인이어도 이 응답(401)에 XSRF-TOKEN 쿠키가 실려 내려오므로, 이후 POST 요청의
      *      X-XSRF-TOKEN 헤더에 실을 CSRF 토큰을 확보할 수 있다 (result/api-spec.md 2장)

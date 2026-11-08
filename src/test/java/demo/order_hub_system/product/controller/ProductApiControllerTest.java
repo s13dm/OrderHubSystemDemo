@@ -31,7 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 상품 REST API(GET/POST /api/products)에 대한 테스트
  *
  * 문제 상황(수정 전):
- *   상품 조회/등록이 Thymeleaf 화면(ProductController)으로만 제공되어 React 같은 SPA가 쓸 수 없었다.
+ *   상품 조회/등록이 Thymeleaf 화면(ProductController)으로만 제공되어 JSON 클라이언트가 쓸 수 없었다.
  *   또한 Product 엔티티를 그대로 JSON으로 내보내면 version(낙관적 락용), createdAt 등 내부 필드가 노출되고
  *   API 응답이 엔티티 구조에 묶인다.
  *

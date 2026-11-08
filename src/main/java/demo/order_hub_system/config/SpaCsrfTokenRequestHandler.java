@@ -11,7 +11,7 @@ import org.springframework.util.StringUtils;
 import java.util.function.Supplier;
 
 /**
- * SPA(React)용 CSRF 토큰 요청 핸들러 — Spring Security 공식 SPA 가이드의 구성을 따른다.
+ * JS 클라이언트(SPA 방식)용 CSRF 토큰 요청 핸들러 — Spring Security 공식 SPA 가이드의 구성을 따른다.
  *
  * 두 가지 다른 방식을 목적에 따라 나눠 쓴다:
  *   - 토큰을 "응답에 실어 내보낼 때" : XOR(BREACH 공격 방어용으로 매번 다르게 마스킹) 방식

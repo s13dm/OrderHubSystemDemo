@@ -22,7 +22,7 @@ import org.springframework.security.web.savedrequest.NullRequestCache;
 import java.util.List;
 
 /**
- * /api/** 전용 Security 설정 (React SPA가 호출하는 REST API용) — 세션 인증 + CSRF 유지
+ * /api/** 전용 Security 설정 (브라우저 JS 등 REST 클라이언트가 호출하는 API용) — 세션 인증 + CSRF 유지
  *
  * 왜 체인을 둘로 나누는가:
  *   기존 화면(Thymeleaf)은 미인증 시 로그인 페이지로 "리다이렉트"해야 하고, API는 401 "JSON"을 줘야 한다.
@@ -46,7 +46,7 @@ public class ApiSecurityConfig {
     //   보안 체인 설정(.csrf)과 "로그인 시 CSRF 토큰 재발급" 전략(apiSessionAuthenticationStrategy)이
     //   반드시 같은 저장소·핸들러를 써야 하기 때문이다. (다르면 재발급이 엉뚱한 곳에 저장된다)
     //   초기화된 final 필드는 Lombok 생성자 주입 대상에서 제외된다.
-    // withHttpOnlyFalse : JS(React)가 쿠키 값을 읽어 헤더에 복사해야 하므로 HttpOnly를 끈다.
+    // withHttpOnlyFalse : JS가 쿠키 값을 읽어 헤더에 복사해야 하므로 HttpOnly를 끈다.
     //   (세션 쿠키 JSESSIONID는 HttpOnly 그대로 - 두 쿠키의 역할이 다르다)
     private final CookieCsrfTokenRepository csrfTokenRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
     private final SpaCsrfTokenRequestHandler csrfTokenRequestHandler = new SpaCsrfTokenRequestHandler();

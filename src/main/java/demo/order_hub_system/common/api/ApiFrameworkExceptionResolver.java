@@ -21,7 +21,7 @@ import java.io.IOException;
  *   허용되지 않는 메서드(POST만 되는 곳에 GET 등), 지원하지 않는 Content-Type, 존재하지 않는 경로 요청은
  *   "어느 컨트롤러도 매칭되지 않은" 상태라 핸들러가 null이다. @RestControllerAdvice(annotations = RestController.class)는
  *   핸들러의 타입으로 적용 여부를 판단하므로 핸들러가 없으면 적용되지 않는다 → 본문 없는 기본 에러 응답이 나가
- *   프론트가 공통 에러 형식({code, message})으로 파싱할 수 없었다.
+ *   클라이언트가 공통 에러 형식({code, message})으로 파싱할 수 없었다.
  *   (범위 제한을 풀면 기존 Thymeleaf 컨트롤러 예외까지 JSON으로 바뀌어 화면이 깨지므로 풀 수 없다.)
  * 수정 내용:
  *   HandlerExceptionResolver를 직접 두어 "/api/** 경로 + 컨트롤러 메서드(HandlerMethod)가 아닌 곳에서 난

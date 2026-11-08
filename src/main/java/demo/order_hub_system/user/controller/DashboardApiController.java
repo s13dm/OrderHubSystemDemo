@@ -11,9 +11,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 대시보드 REST API 컨트롤러 (React 프론트용, /api/dashboard)
+ * 대시보드 REST API 컨트롤러 (REST 클라이언트용, /api/dashboard)
  *
- * 기존 DashboardController(@Controller, /dashboard)는 Thymeleaf 화면용이라 프론트 분리가 끝날 때까지 그대로 두고,
+ * 기존 DashboardController(@Controller, /dashboard)는 Thymeleaf 화면용이라 그대로 두고,
  * JSON을 반환하는 컨트롤러를 별도 클래스로 둔다. 통계 계산(OrderService.getStats())은 화면과 API가 함께 쓴다 —
  * "ADMIN이면 전체, USER면 본인 것만"이라는 규칙이 한 곳에만 있어야 두 진입점의 숫자가 어긋나지 않는다.
  *
@@ -32,7 +32,7 @@ public class DashboardApiController {
      * 대시보드 조회 (GET /api/dashboard)
      *
      * role은 UserDetails.getAuthorities()에서 뽑는다 ("ROLE_ADMIN" → "ADMIN"). 화면 컨트롤러는 isAdmin
-     * boolean만 넘겼지만, API는 값 자체("ADMIN"/"USER")를 내려줘야 프론트가 UI 분기에 바로 쓸 수 있다.
+     * boolean만 넘겼지만, API는 값 자체("ADMIN"/"USER")를 내려줘야 클라이언트가 UI 분기에 바로 쓸 수 있다.
      * 세션에 이미 있는 정보라 DB 조회가 필요 없다 (username 조회 후 User.role을 다시 볼 필요 없음).
      */
     @GetMapping

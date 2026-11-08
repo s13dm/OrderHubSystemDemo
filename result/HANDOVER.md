@@ -95,6 +95,8 @@ git 커밋 순서 기준 (오래된 것 → 최신).
   - 관련 문서: `study/study_order-status-transition-guard.md`, `process/process_order-status-transition-guard.md`
 - **17. React 프론트(`front/`) 제거 + 코드 주석의 React/프론트 언급 정리 (REST API `/api/**`는 유지)**
   - 관련 문서: 이 문서 8장 14단계
+- **18. 회원가입 비밀번호 정책 — 8자 이상 + 72바이트(BCrypt 한계) 이하, 화면·API 공통 적용**
+  - 관련 문서: `study/study_password-policy-and-bcrypt-72-byte-limit.md`
 
 ---
 
@@ -487,6 +489,17 @@ src/main/java/demo/order_hub_system/
 - **검증**: Gradle/Docker는 `front/`를 참조하지 않아 빌드 영향 없음. `./gradlew test` 전체 통과
 - **의도적으로 남긴 것**: `study/`·`process/`·`result/api-spec.md`·`result/idea.md`의 React 관련 서술은 당시 작업 기록이라 수정하지 않음 (코드가 아닌 이력)
 - **참고**: 이번 전체 실행에서는 지난번 실패하던 `DashboardApiControllerTest`가 통과했다 — 실행 순서에 따라 결과가 달라지는 테스트 격리 문제라는 추정과 일치(9장 항목은 유지)
+
+**15단계 — 2026-11-08 회원가입 비밀번호 정책 (브랜치 `password-policy-20261108`)**
+
+- **규칙 변경**: `CLAUDE.md`가 바뀌어 이 단계부터 브랜치 이름은 `작업-내용-날짜(YYYYMMDD)`, 코드 주석은 "브랜치 이름과 이유만 간단하게"로 작성한다 (커밋 `a035b07`). 세션 중에는 `main`을 pull한 뒤 `CLAUDE.md`를 다시 읽어 적용
+- **정책 결정(사용자 선택)**: 최소 8자(기존 6자) / 문자 조합 검사 안 함 / 아이디 포함 검사 안 함. 최대 길이는 BCrypt 한계 때문에 **72바이트**(영문 72자, 한글 24자)로 추가
+- **구현**: `RegisterRequest.password`에 `@Size(min = 8)` + 새 검증 애너테이션 `@MaxUtf8Bytes(72)`(`user/validation/`). 화면 회원가입과 API 회원가입이 같은 DTO를 쓰므로 양쪽에 적용. 회원가입 화면의 안내 문구도 실제 규칙과 일치시킴 (기존엔 "영문·숫자 조합 권장"이라 적었지만 미강제)
+- **확인한 사실**: Spring Security 7.1.0 BCrypt는 `encode()`에 73바이트 이상을 주면 예외(`password cannot be more than 72 bytes`), `matches()`는 초과 입력을 잘라서 비교(true). 검증이 없으면 화면 폼에 영어 예외 메시지가 노출됨
+- **TDD**: 테스트 8건 실패(Red) 확인 → 구현 → 통과. 변이 확인(바이트 계산을 글자 수로 바꾸면 한글 25자 테스트 실패) 후 원복
+- **테스트 추가**: `RegisterRequestPasswordPolicyTest`(8), `AuthControllerPasswordPolicyTest`(2), `AuthApiControllerTest`(2 추가 + 기존 메시지 기대값 6자→8자)
+- **적용하지 않은 곳**: 로그인 요청(기존 계정 보호), 시드 계정(`DataInitializer`가 인코더를 직접 호출해 검증을 거치지 않음 — `user123`은 7자)
+- 개념: `study/study_password-policy-and-bcrypt-72-byte-limit.md`
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -498,6 +511,7 @@ src/main/java/demo/order_hub_system/
 - [ ] 이 세션 시작 시점의 로컬 브랜치는 `claude/externalize-db-credentials`(PR 미생성 상태일 수 있음, 최근 커밋 `ff0d508` ddl-auto 개념 정리)였다 — 해당 작업의 PR 여부를 확인할 것
 
 **코드 관련**
+- [ ] 비밀번호: 기존 사용자의 약한 비밀번호(시드 `user123` 7자 등)는 그대로다 — 강제 변경/재설정 흐름 없음. 로그인 시 `matches()`가 72바이트 초과 입력을 잘라 비교하는 BCrypt 특성은 미조치. 비밀번호 변경 기능이 생기면 같은 규칙(`@MaxUtf8Bytes`, 최소 8자) 재사용 (`study/study_password-policy-and-bcrypt-72-byte-limit.md` 7장)
 - [ ] **기존 실패 테스트(`main`에서도 재현)**: `DashboardApiControllerTest."관리자는 전체 사용자의 주문 통계를 받는다"` — 전체 실행 시에만 `$.stats.total`이 3이 아닌 4. 단독 실행은 통과 → 다른 테스트가 남긴 주문 데이터가 공유 DB(H2)에 잔존하는 테스트 격리 문제로 추정. 확인 방법: 실행 순서/`@Transactional`·`@DirtiesContext`·`@Sql` 정리 여부 점검, 필요 시 회귀 테스트와 함께 수정
 - [ ] 주문 상태 머신: 종료 상태(COMPLETED/CANCELLED) 전이 가드만 추가됨(12단계). 전체 상태 전이표(어떤 상태에서 어떤 상태로 건너뛸 수 있는지)는 아직 명시되지 않음 — 필요해지면 `study/study_order-status-transition-guard.md`를 확장
 - [ ] 낙관적 락 충돌 처리는 **안내 메시지만** 적용됨. 충돌 빈도 측정 도구(`loadtest/order_concurrency_test.js`)는 준비되었으나 **사용자 요청으로 실행 보류 중**(2026-10-04) — 재개 시 충돌률을 보고 자동 재시도(새 트랜잭션·멱등성 고려) 또는 비관적 락(`findByIdForUpdate`) 전환 여부를 판단 (`study/study_20260927.md` §4, `study/study_optimistic-lock-db-mechanism.md`, `process/process_order-conflict-load-test.md`)

@@ -284,7 +284,7 @@ src/main/java/demo/order_hub_system/
 
 - 참고: Spring Boot 4.1.0에서는 `@DataJpaTest`/`@AutoConfigureMockMvc`를 쓸 수 없어서,
   `@SpringBootTest` + `EntityManager` / `MockMvcBuilders.webAppContextSetup().apply(springSecurity())`로 대체함
-- 전체 테스트: 113건 (2026-11-08 기준, 실행 순서에 따라 `DashboardApiControllerTest` 1건이 실패할 수 있음 — 9장 참고)
+- 전체 테스트: 140건 (2026-11-08 기준, 모두 통과. 간헐 실패하던 `DashboardApiControllerTest`는 17단계에서 해결)
 
 **프론트(`front/`) 테스트** — `front/`가 2026-11-08에 제거되어 더 이상 없다 (`client.test.ts`, `fieldErrors.test.ts` 등 Vitest 테스트 포함). 과거 기록은 8장·`process/process_20260927_9.md` 참고
 
@@ -512,6 +512,17 @@ src/main/java/demo/order_hub_system/
 - **TDD/검증**: Red 7건 → 구현 → 폼 경로 추가 실패 2건 발견·해결 → 전체 통과. 변이 확인 2종(동시성 테스트 3/3회 실패, `accountLocked` 제거 시 API·폼 테스트 실패) 후 원복
 - **테스트 추가**: `LoginAttemptServiceTest`(5), `LoginAttemptConcurrencyTest`(1), `LoginLockoutApiTest`(4), `LoginLockoutFormTest`(5). 전체 140건 (기존 간헐 실패 1건 제외 통과)
 - 개념: `study/study_login-lockout-and-spring-security-provider.md`
+
+**17단계 — 2026-11-08 간헐 실패 테스트 수정 (브랜치 `fix-flaky-dashboard-test-20261108`)**
+
+- **증상**: `DashboardApiControllerTest."관리자는 전체 사용자의 주문 통계를 받는다"`가 같은 코드로 통과·실패를 오감 (`$.stats.total` 기대 3, 실제 4). 단독 실행은 항상 통과
+- **원인**: 관리자 통계는 `orderRepository.count()`(DB 전체 주문 수)를 세는데, `@Transactional`이 아닌 `PaymentIdempotencyConcurrencyTest`가 사용자·상품·주문·결제를 커밋한 채 정리하지 않아 같은 H2에 주문 1건이 남음. 이 테스트가 대시보드 테스트보다 먼저 실행될 때만 실패 (JUnit/Gradle은 클래스 순서를 보장하지 않음)
+- **재현**: JUnit 클래스 순서를 이름순으로 고정(`JAVA_TOOL_OPTIONS='-Djunit.jupiter.testclass.order.default=org.junit.jupiter.api.ClassOrderer$ClassName'`)하면 결제 테스트(13번째)가 대시보드 테스트(22번째)보다 먼저 실행되어 **수정 전 3/3 실패**
+- **수정**: 결제 동시성 테스트에 `@AfterEach` 정리(결제 → 이력 → 주문 → 상품/사용자 순)와 "종료 후 주문 수가 처음과 같은가" 검사 추가. 누수가 다시 생기면 피해자가 아니라 원인 테스트에서 바로 실패
+- **검증**: 고정 순서 수정 후 통과(여러 번), 순서 고정 없이 5/5 통과. 변이 확인(주문 삭제 생략 시 결제 테스트 실패) 후 원복
+- **하지 않은 것**: 대시보드 테스트를 "기준값 + 3"으로 바꾸는 방어 — 다른 테스트의 누수를 가려서 근본 원인 수정을 택함
+- **겪은 환경 문제**: 검증 중 `build/classes`에 `…Test 2.class`, `order 3/` 같은 복사본이 수백 개 생겨 테스트가 실행되지 않음(iCloud 동기화 충돌로 추정). `/tmp` worktree에서 검증해 우회. 9장에 등록
+- 개념: `study/study_flaky-test-shared-db-leak-and-class-order.md`
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -526,7 +537,9 @@ src/main/java/demo/order_hub_system/
 - [ ] 로그인 잠금 후속: IP 기준 제한 없음(한 IP가 여러 아이디를 순회하는 공격은 못 막음), 한도·시간이 코드 상수(`LoginAttemptService`), **관리자 수동 잠금 해제 없음 — `admin` 계정도 15분 잠길 수 있음**, 잠금/해제 이력 미기록 (`study/study_login-lockout-and-spring-security-provider.md` 9장)
 - [ ] `ddl-auto` 수정(`b5e32c4`, create→update)이 `origin/claude/fix-ddl-auto-create` 브랜치에만 있고 `main`에는 미반영 — `main`의 `application.yaml`은 `create`(주석만 update로 적혀 있음)라 재기동하면 DB가 초기화된다(새 `users` 컬럼은 자동 생성되지만 잠금 상태도 같이 사라짐)
 - [ ] 비밀번호: 기존 사용자의 약한 비밀번호(시드 `user123` 7자 등)는 그대로다 — 강제 변경/재설정 흐름 없음. 로그인 시 `matches()`가 72바이트 초과 입력을 잘라 비교하는 BCrypt 특성은 미조치. 비밀번호 변경 기능이 생기면 같은 규칙(`@MaxUtf8Bytes`, 최소 8자) 재사용 (`study/study_password-policy-and-bcrypt-72-byte-limit.md` 7장)
-- [ ] **기존 실패 테스트(`main`에서도 재현)**: `DashboardApiControllerTest."관리자는 전체 사용자의 주문 통계를 받는다"` — 전체 실행 시에만 `$.stats.total`이 3이 아닌 4. 단독 실행은 통과 → 다른 테스트가 남긴 주문 데이터가 공유 DB(H2)에 잔존하는 테스트 격리 문제로 추정. 확인 방법: 실행 순서/`@Transactional`·`@DirtiesContext`·`@Sql` 정리 여부 점검, 필요 시 회귀 테스트와 함께 수정
+- [x] ~~기존 실패 테스트 `DashboardApiControllerTest`(관리자 통계 간헐 실패)~~ — 17단계에서 해결 (원인: `PaymentIdempotencyConcurrencyTest`가 커밋한 주문을 정리하지 않음. `study/study_flaky-test-shared-db-leak-and-class-order.md`)
+- [ ] "DB 전체 개수"를 단언하는 다른 테스트가 있는지 점검 (현재는 대시보드 관리자 테스트만 확인). `@Transactional` 없이 커밋하는 새 테스트는 정리 + 개수 확인 패턴을 따를 것
+- [ ] **프로젝트 폴더가 `~/Documents`(iCloud 동기화 대상)에 있어 `build/`에 `… 2.class` 같은 복사본이 생겨 테스트가 아예 실행되지 않을 수 있다** (추정 원인: 동기화 충돌 복사본, 주체는 미확인). 임시 대응: 복사본 삭제 또는 `/tmp` 등에서 검증. 근본 대응: 폴더를 동기화 밖으로 이동하거나 `build/` 제외
 - [ ] 주문 상태 머신: 종료 상태(COMPLETED/CANCELLED) 전이 가드만 추가됨(12단계). 전체 상태 전이표(어떤 상태에서 어떤 상태로 건너뛸 수 있는지)는 아직 명시되지 않음 — 필요해지면 `study/study_order-status-transition-guard.md`를 확장
 - [ ] 낙관적 락 충돌 처리는 **안내 메시지만** 적용됨. 충돌 빈도 측정 도구(`loadtest/order_concurrency_test.js`)는 준비되었으나 **사용자 요청으로 실행 보류 중**(2026-10-04) — 재개 시 충돌률을 보고 자동 재시도(새 트랜잭션·멱등성 고려) 또는 비관적 락(`findByIdForUpdate`) 전환 여부를 판단 (`study/study_20260927.md` §4, `study/study_optimistic-lock-db-mechanism.md`, `process/process_order-conflict-load-test.md`)
 

@@ -11,6 +11,8 @@ import demo.order_hub_system.product.entity.Product;
 import demo.order_hub_system.product.repository.ProductRepository;
 import demo.order_hub_system.user.entity.User;
 import demo.order_hub_system.user.repository.UserRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,6 +64,42 @@ class PaymentIdempotencyConcurrencyTest {
     @Autowired
     private PaymentService paymentService;
 
+    // fix-flaky-dashboard-test-20261108: 이 테스트는 @Transactional이 아니라 데이터가 실제로 커밋된다.
+    //   같은 H2를 쓰는 다른 테스트(DashboardApiControllerTest의 "전체 주문 수" 검증)에 주문이 남아 실행 순서에 따라
+    //   간헐 실패했으므로, 만든 데이터를 직접 지운다.
+    private long orderCountBefore;
+    private Long userId;
+    private Long productId;
+    private Long orderId;
+    private String idempotencyKey;
+
+    @BeforeEach
+    void rememberOrderCount() {
+        orderCountBefore = orderRepository.count();
+    }
+
+    @AfterEach
+    void cleanUp() {
+        // 외래키 순서: 결제 → 상태 이력 → 주문 → 상품/사용자
+        if (idempotencyKey != null) {
+            String key = idempotencyKey;
+            paymentRepository.findAll().stream()
+                    .filter(p -> key.equals(p.getIdempotencyKey()))
+                    .forEach(paymentRepository::delete);
+        }
+        if (orderId != null) {
+            orderRepository.findById(orderId).ifPresent(order -> {
+                orderStatusHistoryRepository.deleteAll(orderStatusHistoryRepository.findByOrderOrderByChangedAtDesc(order));
+                orderRepository.delete(order);
+            });
+        }
+        if (productId != null) productRepository.deleteById(productId);
+        if (userId != null) userRepository.deleteById(userId);
+
+        // 정리가 빠지면 여기서 바로 드러나게 한다 (다른 테스트가 아니라 원인 테스트에서 실패)
+        assertThat(orderRepository.count()).as("이 테스트가 남긴 주문이 없어야 한다").isEqualTo(orderCountBefore);
+    }
+
     @Test
     @DisplayName("같은 idempotencyKey로 동시에 두 번 결제 승인을 호출해도 Payment는 1건만 생성되고 주문은 한 번만 완료 처리된다")
     void sameIdempotencyKey_concurrentRequests_createsOnlyOnePayment() throws Exception {
@@ -72,11 +110,13 @@ class PaymentIdempotencyConcurrencyTest {
                 .email("payer-" + UUID.randomUUID() + "@example.com")
                 .role(User.Role.USER)
                 .build());
+        userId = user.getId();
         Product product = productRepository.saveAndFlush(Product.builder()
                 .name("결제 동시성 테스트 상품-" + UUID.randomUUID())
                 .price(new BigDecimal("1000"))
                 .stockQuantity(10)
                 .build());
+        productId = product.getId();
         Order order = orderRepository.saveAndFlush(Order.builder()
                 .user(user)
                 .product(product)
@@ -85,7 +125,8 @@ class PaymentIdempotencyConcurrencyTest {
                 .price(product.getPrice())
                 .status(OrderStatus.PENDING)
                 .build());
-        String idempotencyKey = UUID.randomUUID().toString();
+        orderId = order.getId();
+        idempotencyKey = UUID.randomUUID().toString();
 
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch readyLatch = new CountDownLatch(2); // 두 스레드가 준비될 때까지

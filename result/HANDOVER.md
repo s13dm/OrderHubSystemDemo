@@ -97,6 +97,8 @@ git 커밋 순서 기준 (오래된 것 → 최신).
   - 관련 문서: 이 문서 8장 14단계
 - **18. 회원가입 비밀번호 정책 — 8자 이상 + 72바이트(BCrypt 한계) 이하, 화면·API 공통 적용**
   - 관련 문서: `study/study_password-policy-and-bcrypt-72-byte-limit.md`
+- **19. 로그인 실패 횟수 제한 — 5회 연속 실패 시 15분 잠금(계정 기준, DB 저장), 화면 폼·JSON 로그인 공통 적용**
+  - 관련 문서: `study/study_login-lockout-and-spring-security-provider.md`
 
 ---
 
@@ -500,6 +502,16 @@ src/main/java/demo/order_hub_system/
 - **테스트 추가**: `RegisterRequestPasswordPolicyTest`(8), `AuthControllerPasswordPolicyTest`(2), `AuthApiControllerTest`(2 추가 + 기존 메시지 기대값 6자→8자)
 - **적용하지 않은 곳**: 로그인 요청(기존 계정 보호), 시드 계정(`DataInitializer`가 인코더를 직접 호출해 검증을 거치지 않음 — `user123`은 7자)
 - 개념: `study/study_password-policy-and-bcrypt-72-byte-limit.md`
+
+**16단계 — 2026-11-08 로그인 실패 횟수 제한 (브랜치 `login-lockout-20261108`)**
+
+- **정책 결정(사용자 선택)**: 5회 연속 실패 → 15분 잠금 / 계정 기준만 / DB 저장(`User.failedLoginAttempts`, `lockedUntil`) / 잠긴 계정에는 잠금 안내 표시
+- **구현**: 화면 폼과 JSON 로그인이 같은 `DaoAuthenticationProvider` 빈을 쓰는 점을 이용해, 이를 상속한 `LoginAttemptAuthenticationProvider`(config/)에서 실패/성공을 한 번만 기록. 잠금은 `UserService`가 `.accountLocked(user.isLocked())`로 전달해 Spring Security가 **비밀번호 검사 전에** `LockedException`으로 차단. 기록은 `LoginAttemptService` + `UserRepository`의 원자적 UPDATE 4개
+- **응답**: 화면은 `/auth/login?locked=true` + 잠금 안내 문구, API는 **423 `ACCOUNT_LOCKED`**(`ApiErrorCode`/`ApiExceptionHandler`에 추가). 없는 아이디에는 잠금 안내가 나가지 않음
+- **겪은 문제 2건**: (1) 폼 경로에서 실패가 1회에 2번 기록됨 — 폼 체인의 부모 `AuthenticationManager`가 같은 Provider를 한 번 더 호출. `parentAuthenticationManager(null)`로 해결, `oneWrongLogin_countsExactlyOnce`로 고정. (2) 실패 횟수를 읽고 +1 저장하면 동시 요청에서 유실 → DB 원자적 UPDATE로 해결
+- **TDD/검증**: Red 7건 → 구현 → 폼 경로 추가 실패 2건 발견·해결 → 전체 통과. 변이 확인 2종(동시성 테스트 3/3회 실패, `accountLocked` 제거 시 API·폼 테스트 실패) 후 원복
+- **테스트 추가**: `LoginAttemptServiceTest`(5), `LoginAttemptConcurrencyTest`(1), `LoginLockoutApiTest`(4), `LoginLockoutFormTest`(5). 전체 140건 (기존 간헐 실패 1건 제외 통과)
+- 개념: `study/study_login-lockout-and-spring-security-provider.md`
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -511,6 +523,8 @@ src/main/java/demo/order_hub_system/
 - [ ] 이 세션 시작 시점의 로컬 브랜치는 `claude/externalize-db-credentials`(PR 미생성 상태일 수 있음, 최근 커밋 `ff0d508` ddl-auto 개념 정리)였다 — 해당 작업의 PR 여부를 확인할 것
 
 **코드 관련**
+- [ ] 로그인 잠금 후속: IP 기준 제한 없음(한 IP가 여러 아이디를 순회하는 공격은 못 막음), 한도·시간이 코드 상수(`LoginAttemptService`), **관리자 수동 잠금 해제 없음 — `admin` 계정도 15분 잠길 수 있음**, 잠금/해제 이력 미기록 (`study/study_login-lockout-and-spring-security-provider.md` 9장)
+- [ ] `ddl-auto` 수정(`b5e32c4`, create→update)이 `origin/claude/fix-ddl-auto-create` 브랜치에만 있고 `main`에는 미반영 — `main`의 `application.yaml`은 `create`(주석만 update로 적혀 있음)라 재기동하면 DB가 초기화된다(새 `users` 컬럼은 자동 생성되지만 잠금 상태도 같이 사라짐)
 - [ ] 비밀번호: 기존 사용자의 약한 비밀번호(시드 `user123` 7자 등)는 그대로다 — 강제 변경/재설정 흐름 없음. 로그인 시 `matches()`가 72바이트 초과 입력을 잘라 비교하는 BCrypt 특성은 미조치. 비밀번호 변경 기능이 생기면 같은 규칙(`@MaxUtf8Bytes`, 최소 8자) 재사용 (`study/study_password-policy-and-bcrypt-72-byte-limit.md` 7장)
 - [ ] **기존 실패 테스트(`main`에서도 재현)**: `DashboardApiControllerTest."관리자는 전체 사용자의 주문 통계를 받는다"` — 전체 실행 시에만 `$.stats.total`이 3이 아닌 4. 단독 실행은 통과 → 다른 테스트가 남긴 주문 데이터가 공유 DB(H2)에 잔존하는 테스트 격리 문제로 추정. 확인 방법: 실행 순서/`@Transactional`·`@DirtiesContext`·`@Sql` 정리 여부 점검, 필요 시 회귀 테스트와 함께 수정
 - [ ] 주문 상태 머신: 종료 상태(COMPLETED/CANCELLED) 전이 가드만 추가됨(12단계). 전체 상태 전이표(어떤 상태에서 어떤 상태로 건너뛸 수 있는지)는 아직 명시되지 않음 — 필요해지면 `study/study_order-status-transition-guard.md`를 확장

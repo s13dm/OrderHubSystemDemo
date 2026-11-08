@@ -197,10 +197,11 @@
                 <label for="password">비밀번호</label>
                 <input type="password" id="password" th:field="*{password}"
                        th:classappend="${#fields.hasErrors('password')} ? 'is-invalid'"
-                       placeholder="6자 이상">
+                       placeholder="8자 이상">
                 <div th:if="${#fields.hasErrors('password')}" class="field-error"
                      th:errors="*{password}"></div>
-                <p class="password-hint">영문, 숫자 조합 6자 이상을 권장합니다</p>
+                <!-- password-policy-20261108: 안내 문구를 실제 서버 검증(8자 이상, 72바이트 이하)과 일치시킴 -->
+                <p class="password-hint">8자 이상 입력해주세요 (영문 기준 최대 72자, 한글은 24자)</p>
             </div>
 
             <div class="form-group">

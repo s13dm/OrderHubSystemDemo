@@ -206,7 +206,38 @@ class AuthApiControllerTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.fieldErrors[?(@.field=='username')].message").value("아이디는 3~50자 사이여야 합니다"))
                 .andExpect(jsonPath("$.fieldErrors[?(@.field=='email')].message").value("올바른 이메일 형식이 아닙니다"))
-                .andExpect(jsonPath("$.fieldErrors[?(@.field=='password')].message").value("비밀번호는 6자 이상이어야 합니다"));
+                .andExpect(jsonPath("$.fieldErrors[?(@.field=='password')].message").value("비밀번호는 8자 이상이어야 합니다"));
+    }
+
+    // password-policy-20261108: 비밀번호 8자 상향 / 72바이트 상한이 API(JSON)에도 적용되는지 확인
+    @Test
+    @DisplayName("비밀번호 7자 → 400 VALIDATION_FAILED (최소 8자 정책)")
+    void register_passwordTooShort() throws Exception {
+        mockMvc.perform(post("/api/auth/register")
+                        .with(csrf(issueCsrfCookie()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registerBody("short_pw_user", "short_pw@test.com", "abcd123", "abcd123")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[?(@.field=='password')].message").value("비밀번호는 8자 이상이어야 합니다"));
+
+        assertThat(userRepository.findByUsername("short_pw_user")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("비밀번호 73자(72바이트 초과) → 400 VALIDATION_FAILED (BCrypt 한계)")
+    void register_passwordTooLong() throws Exception {
+        String tooLong = "a".repeat(73);
+        mockMvc.perform(post("/api/auth/register")
+                        .with(csrf(issueCsrfCookie()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(registerBody("long_pw_user", "long_pw@test.com", tooLong, tooLong)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.fieldErrors[?(@.field=='password')].message")
+                        .value("비밀번호는 영문 기준 72자(한글은 24자)를 넘을 수 없습니다"));
+
+        assertThat(userRepository.findByUsername("long_pw_user")).isEmpty();
     }
 
     @Test

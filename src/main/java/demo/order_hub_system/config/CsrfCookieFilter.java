@@ -14,7 +14,7 @@ import java.io.IOException;
  *
  * 수정 전 문제:
  *   Spring Security 6+ 는 CSRF 토큰을 지연 로딩한다. 토큰을 읽는 코드(폼 렌더링 등)가 없으면 쿠키가 발급되지 않아,
- *   SPA가 첫 GET 요청만으로는 X-XSRF-TOKEN 헤더에 실을 값을 얻을 수 없다.
+ *   JS 클라이언트가 첫 GET 요청만으로는 X-XSRF-TOKEN 헤더에 실을 값을 얻을 수 없다.
  * 수정 내용:
  *   요청마다 토큰의 값을 한 번 읽어(getToken) 쿠키 저장을 트리거한다. 401 응답에도 쿠키가 실리므로
  *   앱 시작 시 GET /api/auth/me(→ 401)만 호출해도 쿠키를 확보할 수 있다. (명세 2장)

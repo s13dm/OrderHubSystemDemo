@@ -32,8 +32,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 인증 REST API(회원가입 / 로그인 / 로그아웃, /api/auth/**)에 대한 테스트
  *
  * 문제 상황(수정 전):
- *   인증 기능이 Thymeleaf 폼(formLogin, 폼 POST 회원가입) 전용이라 React 같은 SPA가 쓸 수 없었다.
- *   로그인 실패는 로그인 페이지 리다이렉트, 회원가입 실패는 폼 재렌더링이라 SPA가 원인을 구분할 수도 없었다.
+ *   인증 기능이 Thymeleaf 폼(formLogin, 폼 POST 회원가입) 전용이라 JSON 클라이언트가 쓸 수 없었다.
+ *   로그인 실패는 로그인 페이지 리다이렉트, 회원가입 실패는 폼 재렌더링이라 클라이언트가 원인을 구분할 수도 없었다.
  *
  * 수정 내용:
  *   POST /api/auth/register, /api/auth/login, /api/auth/logout 추가 (JSON 요청/응답, 세션 유지).
@@ -83,7 +83,7 @@ class AuthApiControllerTest {
 
     // ---- 헬퍼 -------------------------------------------------------------------------------------------------
 
-    /** 프론트의 앱 시작 요청(GET /api/auth/me → 401)처럼 XSRF-TOKEN 쿠키를 받아온다 */
+    /** 클라이언트의 앱 시작 요청(GET /api/auth/me → 401)처럼 XSRF-TOKEN 쿠키를 받아온다 */
     private Cookie issueCsrfCookie() throws Exception {
         Cookie cookie = mockMvc.perform(get("/api/auth/me")).andReturn().getResponse().getCookie("XSRF-TOKEN");
         assertThat(cookie).as("XSRF-TOKEN 쿠키").isNotNull();

@@ -35,7 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 주문 REST API(/api/orders)에 대한 테스트
  *
  * 문제 상황(수정 전):
- *   주문 조회/등록/상태변경/취소가 Thymeleaf 화면(OrderController)으로만 제공되어 React가 쓸 수 없었다.
+ *   주문 조회/등록/상태변경/취소가 Thymeleaf 화면(OrderController)으로만 제공되어 JSON 클라이언트가 쓸 수 없었다.
  *   Order 엔티티에는 user/product가 LAZY 연관관계라 그대로 JSON으로 내보내면 직렬화 오류가 나고,
  *   password 같은 민감 필드까지 딸려 나올 위험이 있다.
  *

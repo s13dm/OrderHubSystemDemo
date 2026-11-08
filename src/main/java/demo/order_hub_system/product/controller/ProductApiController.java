@@ -18,9 +18,9 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * 상품 REST API 컨트롤러 (React 프론트용, /api/products)
+ * 상품 REST API 컨트롤러 (REST 클라이언트용, /api/products)
  *
- * 기존 ProductController(@Controller, /products)는 Thymeleaf 화면용이라 프론트 분리가 끝날 때까지 그대로 두고,
+ * 기존 ProductController(@Controller, /products)는 Thymeleaf 화면용이라 그대로 두고,
  * JSON을 반환하는 컨트롤러를 별도 클래스로 둔다. 서비스(ProductService)와 요청 DTO(ProductCreateRequest)는
  * 화면과 API가 함께 쓴다 — 비즈니스 규칙(관리자 검사, 이름 중복)이 한 곳에만 있어야 두 진입점의 동작이 어긋나지 않는다.
  *

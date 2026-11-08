@@ -14,7 +14,7 @@ import java.util.List;
  * 쓰면 다시 LAZY/내부 필드 문제가 생긴다. from(OrderDetail)에서 각각을 응답 전용 타입으로 변환한다.
  *
  * OrderResponse의 필드를 그대로 나열한 이유(상속/합성 대신):
- *   record는 상속이 안 되고, 필드를 감싸면(OrderResponse order) JSON이 중첩되어 프론트가 두 응답 형태
+ *   record는 상속이 안 되고, 필드를 감싸면(OrderResponse order) JSON이 중첩되어 클라이언트가 두 응답 형태
  *   (OrderResponse, OrderDetailResponse)를 다르게 다뤄야 한다. 평평한 구조를 유지해 목록/상세 응답의
  *   모양을 통일했다 (명세에도 "OrderResponse의 모든 필드 + statusHistory"로 정의되어 있다).
  */

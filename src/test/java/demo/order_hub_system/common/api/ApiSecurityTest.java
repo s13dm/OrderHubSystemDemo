@@ -25,11 +25,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * /api/** 전용 Security 설정(401/403 JSON 응답, SPA용 CSRF 쿠키)과 실제 엔드포인트 GET /api/auth/me 에 대한 테스트
+ * /api/** 전용 Security 설정(401/403 JSON 응답, JS 클라이언트용 CSRF 쿠키)과 실제 엔드포인트 GET /api/auth/me 에 대한 테스트
  *
  * 문제 상황(수정 전):
  *   기존 SecurityConfig는 formLogin 기반이라 미인증 요청을 로그인 페이지로 302 리다이렉트하고,
- *   CSRF 토큰은 폼의 hidden 필드(_csrf)로만 전달된다. React 같은 SPA는 리다이렉트 응답을 처리할 수 없고
+ *   CSRF 토큰은 폼의 hidden 필드(_csrf)로만 전달된다. JS 클라이언트(fetch)는 리다이렉트 응답을 처리할 수 없고
  *   (fetch가 로그인 HTML을 받아버림), hidden 필드도 쓸 수 없다.
  *
  * 수정 내용:
@@ -140,12 +140,12 @@ class ApiSecurityTest {
     @WithMockUser(username = USERNAME, roles = "USER")
     @DisplayName("서버가 내려준 XSRF-TOKEN 쿠키 값을 X-XSRF-TOKEN 헤더로 보내면 POST가 통과한다 (Double Submit Cookie)")
     void post_withIssuedCsrfToken_passes() throws Exception {
-        // 1) 서버가 쿠키를 내려주는 요청 (프론트의 앱 시작 요청에 해당)
+        // 1) 서버가 쿠키를 내려주는 요청 (클라이언트의 앱 시작 요청에 해당)
         Cookie issued = mockMvc.perform(get("/api/auth/me"))
                 .andReturn().getResponse().getCookie("XSRF-TOKEN");
         assertThat(issued).isNotNull();
 
-        // 2) 프론트(JS)가 쿠키 값을 읽어 헤더에 복사해서 보내는 상태 변경 요청
+        // 2) JS가 쿠키 값을 읽어 헤더에 복사해서 보내는 상태 변경 요청
         mockMvc.perform(post("/api/auth/logout")
                         .cookie(issued)
                         .header("X-XSRF-TOKEN", issued.getValue()))

@@ -18,7 +18,7 @@ import java.io.IOException;
  * /api/** 요청의 인증/인가 실패를 HTTP 상태 코드 + JSON으로 응답하는 핸들러
  *
  * 수정 전 문제:
- *   기존 formLogin 설정은 미인증 요청을 로그인 페이지로 302 리다이렉트한다. React(fetch)는 리다이렉트를 따라가
+ *   기존 formLogin 설정은 미인증 요청을 로그인 페이지로 302 리다이렉트한다. 브라우저 fetch는 리다이렉트를 따라가
  *   로그인 HTML을 응답으로 받아버려 "로그인이 필요하다"는 사실을 구분할 수 없다. 접근 거부도 403 HTML 에러 페이지다.
  * 수정 내용:
  *   미인증 → 401 UNAUTHENTICATED, 권한 없음 → 403 FORBIDDEN, CSRF 실패 → 403 CSRF_INVALID (모두 JSON)
@@ -28,7 +28,7 @@ import java.io.IOException;
  *   @ExceptionHandler가 잡을 수 없다. 그래서 Security가 제공하는 확장점(EntryPoint/AccessDeniedHandler)에서
  *   직접 응답을 써야 한다. (서비스가 던지는 AccessDeniedException은 MVC 안이라 ApiExceptionHandler가 처리)
  *
- * 프론트 처리 기준: 401 → 로그인 화면으로 이동, 403 → "권한이 없습니다" 안내 (study/study_20260927_2.md "401 vs 403")
+ * 클라이언트 처리 기준: 401 → 로그인 화면으로 이동, 403 → "권한이 없습니다" 안내 (study/study_20260927_2.md "401 vs 403")
  */
 @Component
 @RequiredArgsConstructor
@@ -44,7 +44,7 @@ public class ApiSecurityHandlers implements AuthenticationEntryPoint, AccessDeni
         apiErrorWriter.write(response, ApiErrorCode.UNAUTHENTICATED);
     }
 
-    /** 인증은 됐지만 접근이 거부됨 → 403. CSRF 토큰 검사 실패는 별도 코드로 구분해 프론트가 원인을 알 수 있게 한다 */
+    /** 인증은 됐지만 접근이 거부됨 → 403. CSRF 토큰 검사 실패는 별도 코드로 구분해 클라이언트가 원인을 알 수 있게 한다 */
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response,
                        AccessDeniedException accessDeniedException) throws IOException {

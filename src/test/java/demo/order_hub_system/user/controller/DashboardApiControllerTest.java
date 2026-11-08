@@ -29,7 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 대시보드 REST API(GET /api/dashboard)에 대한 테스트
  *
  * 문제 상황(수정 전):
- *   주문 통계가 Thymeleaf 화면(DashboardController)으로만 제공되어 React가 쓸 수 없었다.
+ *   주문 통계가 Thymeleaf 화면(DashboardController)으로만 제공되어 JSON 클라이언트가 쓸 수 없었다.
  *
  * 수정 내용:
  *   GET /api/dashboard 추가. 통계 계산은 기존 OrderService.getStats()를 그대로 재사용하고

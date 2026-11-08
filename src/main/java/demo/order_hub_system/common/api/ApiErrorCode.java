@@ -8,7 +8,7 @@ import org.springframework.http.HttpStatusCode;
  *
  * 왜 enum으로 모았는가:
  *   상태 코드와 code 문자열이 핸들러/Security 응답 곳곳에 흩어져 있으면 오타나 불일치가 생기기 쉽다.
- *   프론트는 message가 아니라 이 code로 분기하므로(message는 바뀔 수 있음) code는 "계약"이다.
+ *   클라이언트는 message가 아니라 이 code로 분기하므로(message는 바뀔 수 있음) code는 "계약"이다.
  *   (명세: result/api-spec.md 3장 / 개념: study/study_20260927_2.md "에러 응답을 어떻게 설계할까")
  */
 public enum ApiErrorCode {

@@ -33,7 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * 문제 상황(수정 전):
  *   지금 컨트롤러들은 예외를 각자 try-catch로 화면 메시지로 바꾼다. REST API에는 이런 처리가 없어서
- *   서비스가 던진 예외가 그대로 전파되면 500 에러 페이지가 되고, 프론트가 원인을 구분할 수 없다.
+ *   서비스가 던진 예외가 그대로 전파되면 500 에러 페이지가 되고, 클라이언트가 원인을 구분할 수 없다.
  *   또한 서비스가 "찾을 수 없음"/"중복"/"불일치"를 모두 IllegalArgumentException 하나로 던져
  *   상태 코드(404/409/400)를 나눌 수 없었다.
  *

@@ -1,0 +1,113 @@
+package demo.order_hub_system.payment.service;
+
+import demo.order_hub_system.common.exception.ResourceNotFoundException;
+import demo.order_hub_system.order.entity.Order;
+import demo.order_hub_system.order.entity.OrderStatus;
+import demo.order_hub_system.order.service.OrderService;
+import demo.order_hub_system.payment.entity.Payment;
+import demo.order_hub_system.payment.repository.PaymentRepository;
+import demo.order_hub_system.user.entity.User;
+import demo.order_hub_system.user.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Optional;
+
+/**
+ * 결제 승인 시뮬레이션을 담당하는 서비스 클래스
+ *
+ * 핵심 역할: "같은 요청이 중복으로 들어와도(네트워크 재시도, 더블클릭) 결제가 한 번만
+ * 처리되어야 한다"는 멱등성(Idempotency)을 보장하면서 주문을 결제 승인 처리한다.
+ *
+ * 멱등성을 지키는 2단계 방어:
+ *   1) 애플리케이션 체크 - approve() 시작 시 같은 idempotencyKey로 이미 처리된 Payment가
+ *      있으면 그 결과를 그대로 반환한다 (대부분의 경우 이것만으로 충분히 빠르게 끝난다)
+ *   2) DB unique 제약 - 1)의 조회와 실제 저장(INSERT) 사이에는 틈이 있어서, 두 요청이
+ *      동시에 들어오면 둘 다 "없음"을 보고 둘 다 저장을 시도할 수 있다(TOCTOU 레이스 컨디션).
+ *      Payment.idempotencyKey/Payment.order에 걸린 DB unique 제약이 그 중 하나만 통과시키고,
+ *      나머지 하나는 PaymentWriter.insert()에서 DataIntegrityViolationException으로 실패한다.
+ *      그 실패를 여기서 catch해 "진짜 재시도(같은 키)"인지 "진짜 충돌(다른 키)"인지 구분해서
+ *      각각 다르게 응답한다.
+ * (참고: study/study_payment-approval-idempotency.md)
+ */
+@Service
+@RequiredArgsConstructor
+public class PaymentService {
+
+    private final PaymentRepository paymentRepository;
+    private final PaymentWriter paymentWriter; // INSERT를 REQUIRES_NEW로 분리한 전용 빈
+    private final OrderService orderService;   // 주문 조회(접근 제어 포함)/완료 처리 위임
+    private final UserRepository userRepository;
+
+    /**
+     * 주문 결제를 승인 처리한다 (항상 승인 성공으로 시뮬레이션)
+     *
+     * @param orderId        결제할 주문 id
+     * @param idempotencyKey 요청을 식별하는 멱등성 키 - 같은 키로 다시 들어오면 재시도로 간주
+     * @param username       요청자 (본인 주문이거나 ADMIN이어야 함 - OrderService.getOrder()가 검사)
+     * @return 이번에 새로 승인했든, 같은 키의 기존 결과를 돌려줬든 최종 Payment
+     * @throws org.springframework.security.access.AccessDeniedException 타인의 주문인 경우 (OrderService.getOrder())
+     * @throws IllegalStateException 이미 결제된 주문/취소된 주문/완료된 주문에 결제를 시도한 경우
+     */
+    @Transactional
+    public Payment approve(Long orderId, String idempotencyKey, String username) {
+        // 0. 같은 키로 이미 처리된 요청이면 그대로 반환 - 재시도/더블클릭에 안전(멱등)
+        Optional<Payment> alreadyProcessed = paymentRepository.findByIdempotencyKey(idempotencyKey);
+        if (alreadyProcessed.isPresent()) {
+            return alreadyProcessed.get();
+        }
+
+        // 본인 주문이거나 ADMIN인지는 기존 OrderService의 접근 제어를 그대로 재사용
+        Order order = orderService.getOrder(orderId, username);
+        User approvedBy = findUser(username);
+
+        // 이미 이 주문에 승인된 결제가 있는데 "다른" 키로 또 요청한 경우 - 진짜 충돌
+        if (paymentRepository.findByOrder(order).isPresent()) {
+            throw new IllegalStateException("이미 결제된 주문입니다");
+        }
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new IllegalStateException("취소된 주문은 결제할 수 없습니다");
+        }
+        if (order.getStatus() == OrderStatus.COMPLETED) {
+            throw new IllegalStateException("이미 완료된 주문입니다");
+        }
+
+        Payment saved;
+        try {
+            saved = paymentWriter.insert(order, idempotencyKey, approvedBy);
+        } catch (DataIntegrityViolationException e) {
+            // 위의 애플리케이션 체크를 통과한 뒤, 저장 직전에 다른 요청이 먼저 커밋한 경우.
+            // 같은 idempotencyKey로 재조회되면 "나와 동일한 요청이 먼저 끝남" = 멱등하게 그 결과를 반환.
+            // 못 찾으면 "다른 요청(다른 키)이 이 주문을 먼저 결제함" = 진짜 충돌이므로 예외로 알린다.
+            return paymentWriter.findByIdempotencyKey(idempotencyKey)
+                    .orElseThrow(() -> new IllegalStateException("이미 결제된 주문입니다"));
+        }
+
+        // 결제 승인 후 주문 상태 전이는 OrderService가 책임진다 (의존 방향: payment → order)
+        orderService.completeAfterPayment(order, approvedBy);
+
+        return saved;
+    }
+
+    /**
+     * 주문에 이미 승인된 결제가 있는지 조회 (화면에서 "결제 정보" 카드 표시/"결제" 버튼 숨김에 사용)
+     */
+    public Optional<Payment> findApprovedPayment(Order order) {
+        return paymentRepository.findByOrder(order);
+    }
+
+    /**
+     * username으로 User 엔티티를 조회하는 내부 헬퍼
+     *
+     * OrderService.findUser()와 내용이 같지만 의도적으로 중복했다: PaymentService가
+     * OrderService의 private 헬퍼를 가져다 쓰려고 OrderService의 public API를 넓히는 것보다,
+     * 이 정도의 3줄짜리 조회 로직은 각 서비스가 자기 책임 범위 안에서 직접 하는 편이
+     * 서비스 간 결합을 늘리지 않는다 (참고: study/study_payment-approval-idempotency.md).
+     */
+    private User findUser(String username) {
+        return userRepository.findByUsername(username)
+                .orElseThrow(() -> new ResourceNotFoundException("사용자를 찾을 수 없습니다"));
+    }
+}

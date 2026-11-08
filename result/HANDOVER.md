@@ -91,6 +91,8 @@ git 커밋 순서 기준 (오래된 것 → 최신).
   - 관련 문서: study_20260927_3~6
 - **15. 결제 승인 시뮬레이션 + 멱등성(Idempotency-Key) — `payment` 도메인 추가, REQUIRES_NEW 트랜잭션 분리, DB unique 제약으로 동시 요청 방어**
   - 관련 문서: study_payment-approval-idempotency, process_payment-approval-idempotency
+- **16. 주문 상태 머신 — 종료 상태(COMPLETED/CANCELLED) 전이 가드 (관리자용 `updateStatus()`, PR #55)**
+  - 관련 문서: `study/study_order-status-transition-guard.md`, `process/process_order-status-transition-guard.md`
 
 ---
 
@@ -466,6 +468,16 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 - 테스트 9건 추가(`PaymentServiceTest` 5, `PaymentIdempotencyConcurrencyTest` 1, `OrderControllerPaymentTest` 3) — 전체 110건 통과
 - 상세: `process/process_payment-approval-idempotency.md`, 개념: `study/study_payment-approval-idempotency.md`
 
+**12단계 — 2026-11-03 주문 상태 머신: 종료 상태 전이 가드 (코드+테스트+문서)**
+
+- "간단한 개발 데모를 보여달라"는 요청에, 10단계 로드맵 2번("주문 상태 머신") 중 가장 작고 명확한 조각부터 구현했다.
+- `cancel()`은 COMPLETED 주문의 취소를 막지만 관리자용 `updateStatus()`엔 같은 제약이 없어, 관리자가 COMPLETED/CANCELLED 주문을 다른 상태로 되돌릴 수 있던 버그를 발견 — `isTerminal()` 가드 추가로 차단, no-op(동일 상태 재설정)은 허용
+- Red(실패 테스트 3건) → Green 순서로 진행, `./gradlew test` 전체 통과로 회귀 없음 확인
+- **환경 이슈**: 이 컨테이너엔 JDK 21만 설치되어 있었고 프로젝트 toolchain은 17을 요구해 처음엔 빌드가 안 됐다 — `apt-get install openjdk-17-jdk-headless`로 해결(코드와 무관한 환경 문제). Gradle 의존성 다운로드 중 proxy `429` 일시 오류도 재시도로 해결
+- 상세: `process/process_order-status-transition-guard.md`, 개념: `study/study_order-status-transition-guard.md`
+- 전체 상태 전이표(예: PENDING→COMPLETED 직행 허용 여부)는 범위에 포함하지 않음 — 9장 참고
+- (참고) 이 단계는 `main`의 11단계(결제 멱등성)보다 먼저 작업됐지만 머지 순서상 12단계로 번호를 매겼다. `main` 병합(충돌 해결) 시 11단계(결제) 뒤에 이어 붙였다
+
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -474,6 +486,7 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 - [x] ~~PR #25~#28 머지~~ (모두 완료)
 
 **코드 관련**
+- [ ] 주문 상태 머신: 종료 상태(COMPLETED/CANCELLED) 전이 가드만 추가됨(12단계). 전체 상태 전이표(어떤 상태에서 어떤 상태로 건너뛸 수 있는지)는 아직 명시되지 않음 — 필요해지면 `study/study_order-status-transition-guard.md`를 확장
 - [ ] 낙관적 락 충돌 처리는 **안내 메시지만** 적용됨. 충돌 빈도 측정 도구(`loadtest/order_concurrency_test.js`)는 준비되었으나 **사용자 요청으로 실행 보류 중**(2026-10-04) — 재개 시 충돌률을 보고 자동 재시도(새 트랜잭션·멱등성 고려) 또는 비관적 락(`findByIdForUpdate`) 전환 여부를 판단 (`study/study_20260927.md` §4, `study/study_optimistic-lock-db-mechanism.md`, `process/process_order-conflict-load-test.md`)
 
 **백엔드·인프라 학습 로드맵 (2026-10-27 논의, 11단계에서 결제+멱등성 구현 완료)**

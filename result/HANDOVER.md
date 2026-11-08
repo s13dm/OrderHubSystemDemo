@@ -4,7 +4,7 @@
 > 지금까지의 기능 구현 · 학습 문서(`study/`) · 작업 기록(`process/`) · 남은 과제를 한 곳에 요약한 문서입니다.
 > 자세한 내용은 각 섹션에 적힌 원본 문서를 참고하세요.
 >
-> 작성일: 2026-09-27 (최종 갱신: 2026-11-07)
+> 작성일: 2026-09-27 (최종 갱신: 2026-11-08)
 
 ---
 
@@ -478,14 +478,27 @@ front/src/                         # React 프론트 (3단계, Vite + TypeScript
 - 전체 상태 전이표(예: PENDING→COMPLETED 직행 허용 여부)는 범위에 포함하지 않음 — 9장 참고
 - (참고) 이 단계는 `main`의 11단계(결제 멱등성)보다 먼저 작업됐지만 머지 순서상 12단계로 번호를 매겼다. `main` 병합(충돌 해결) 시 11단계(결제) 뒤에 이어 붙였다
 
+**13단계 — 2026-11-08 PR #55 ↔ `main` 병합 충돌 해결 (`result/HANDOVER.md`)**
+
+- **상황**: PR #55(`claude/order-status-transition-guard`)가 `main`과 충돌(`CONFLICTING`). GitHub 충돌 편집기 화면 캡처로 요청받아, 로컬에서 `origin/main`을 PR 브랜치에 병합하는 방식으로 해결했다 (로컬엔 해당 브랜치가 없어 `origin/…`에서 새로 체크아웃)
+- **원인**: PR #55와 PR #56(결제 멱등성, 먼저 머지됨)이 같은 시점(3장 14번 / 8장 10단계 로드맵 이후)에서 갈라져, 둘 다 HANDOVER.md의 **같은 위치**(3장 목록 끝 "15번", 8장 끝 "11단계")에 서로 다른 내용을 추가 → 충돌 마커 2곳. 코드(`OrderService.java`)는 서로 다른 메서드를 수정해 자동 병합됨
+- **해결**: 두 내용을 모두 보존. 결제 멱등성 = 15번·11단계(main 우선), 상태 머신 가드 = **16번·12단계**로 재번호. 9장의 "11단계" 참조도 12단계로 정정. 병합 커밋 `902435b` push 후 PR #55 `MERGEABLE/CLEAN` 확인 → 사용자가 머지 완료(`main` `035a6b2`)
+- **검증**: 전체 `./gradlew test` 113건 중 1건 실패 — `DashboardApiControllerTest."관리자는 전체 사용자의 주문 통계를 받는다"` (`$.stats.total` 기대 3, 실제 4). **`origin/main`(110건)에서도 동일하게 재현**되는 기존 문제이며 이번 병합과 무관. 단독 실행하면 통과하므로 테스트 간 데이터 오염으로 추정(원인 미확인)
+- **참고 — 재발 방지**: "작업 끝 → HANDOVER.md 맨 끝에 추가" 규칙 때문에 브랜치를 동시에 여러 개 열면 이 파일에서 거의 매번 충돌한다. 브랜치를 오래 열어두지 않거나, 머지 직전에 `main`을 먼저 받아 HANDOVER.md만 마지막에 갱신하는 것이 좋다
+- 학습 문서(`study/`·`process/`)는 이 단계에서 새로 만들지 않음 (개념적 신규 내용 없음, 단순 병합 충돌 해결)
+
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
 
 **작업 관련**
 - [x] ~~PR #25~#28 머지~~ (모두 완료)
+- [x] ~~PR #55 머지~~ (2026-11-08 완료, `main` 머지 커밋 `035a6b2`). 다만 같은 날 늦게 push한 핸드오버 커밋은 머지 시점에 PR에 들어가지 못해 이 PR(`claude/handover-update-5`)로 따로 반영했다 — **머지 전에 push 반영 여부를 확인할 것**
+- [ ] 머지 후 로컬 브랜치 정리: `claude/order-status-transition-guard`, `claude/handover-update-5`
+- [ ] 이 세션 시작 시점의 로컬 브랜치는 `claude/externalize-db-credentials`(PR 미생성 상태일 수 있음, 최근 커밋 `ff0d508` ddl-auto 개념 정리)였다 — 해당 작업의 PR 여부를 확인할 것
 
 **코드 관련**
+- [ ] **기존 실패 테스트(`main`에서도 재현)**: `DashboardApiControllerTest."관리자는 전체 사용자의 주문 통계를 받는다"` — 전체 실행 시에만 `$.stats.total`이 3이 아닌 4. 단독 실행은 통과 → 다른 테스트가 남긴 주문 데이터가 공유 DB(H2)에 잔존하는 테스트 격리 문제로 추정. 확인 방법: 실행 순서/`@Transactional`·`@DirtiesContext`·`@Sql` 정리 여부 점검, 필요 시 회귀 테스트와 함께 수정
 - [ ] 주문 상태 머신: 종료 상태(COMPLETED/CANCELLED) 전이 가드만 추가됨(12단계). 전체 상태 전이표(어떤 상태에서 어떤 상태로 건너뛸 수 있는지)는 아직 명시되지 않음 — 필요해지면 `study/study_order-status-transition-guard.md`를 확장
 - [ ] 낙관적 락 충돌 처리는 **안내 메시지만** 적용됨. 충돌 빈도 측정 도구(`loadtest/order_concurrency_test.js`)는 준비되었으나 **사용자 요청으로 실행 보류 중**(2026-10-04) — 재개 시 충돌률을 보고 자동 재시도(새 트랜잭션·멱등성 고려) 또는 비관적 락(`findByIdForUpdate`) 전환 여부를 판단 (`study/study_20260927.md` §4, `study/study_optimistic-lock-db-mechanism.md`, `process/process_order-conflict-load-test.md`)
 

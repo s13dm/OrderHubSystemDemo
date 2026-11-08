@@ -55,6 +55,8 @@ public class UserService implements UserDetailsService {
                 .username(user.getUsername())
                 .password(user.getPassword())   // 이미 BCrypt 해시된 값
                 .roles(user.getRole().name())   // "USER" → "ROLE_USER", "ADMIN" → "ROLE_ADMIN"
+                // login-lockout-20261108: 잠긴 계정은 비밀번호 검사 전에 LockedException으로 차단됨
+                .accountLocked(user.isLocked())
                 .build();
     }
 

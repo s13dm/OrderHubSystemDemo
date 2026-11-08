@@ -1,6 +1,7 @@
 package demo.order_hub_system.user.controller;
 
 import demo.order_hub_system.user.dto.RegisterRequest;
+import demo.order_hub_system.user.service.LoginAttemptService;
 import demo.order_hub_system.user.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -43,8 +44,10 @@ public class AuthController {
     @GetMapping("/login")
     public String loginPage(@RequestParam(required = false) String error,
                             @RequestParam(required = false) String logout,
+                            @RequestParam(required = false) String locked, // login-lockout-20261108: 잠긴 계정 안내
                             Model model) {
         if (error != null) model.addAttribute("errorMsg", "아이디 또는 비밀번호가 올바르지 않습니다");
+        if (locked != null) model.addAttribute("errorMsg", LoginAttemptService.lockedMessage());
         if (logout != null) model.addAttribute("logoutMsg", "로그아웃 되었습니다");
         return "auth/login"; // src/main/resources/templates/auth/login.html 렌더링
     }

@@ -1,5 +1,6 @@
 package demo.order_hub_system.common.api;
 
+import demo.order_hub_system.user.service.LoginAttemptService;
 import demo.order_hub_system.common.exception.DuplicateResourceException;
 import demo.order_hub_system.common.exception.ResourceNotFoundException;
 import org.slf4j.Logger;
@@ -8,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -76,6 +78,17 @@ public class ApiExceptionHandler {
     @ExceptionHandler(AuthenticationException.class)
     public ResponseEntity<ApiErrorResponse> handleAuthentication(AuthenticationException e) {
         return respond(ApiErrorCode.INVALID_CREDENTIALS, ApiErrorResponse.of(ApiErrorCode.INVALID_CREDENTIALS));
+    }
+
+    /**
+     * login-lockout-20261108: 잠긴 계정 → 423 ACCOUNT_LOCKED
+     * LockedException은 AuthenticationException의 하위 타입이라, 더 구체적인 이 핸들러가 위의 401 핸들러보다 먼저 선택된다.
+     * 잠금 안내는 5회 연속 실패한 "존재하는 계정"에만 나가므로 이 시점에 계정 존재가 드러나는 것은 정책상 허용(사용자 결정).
+     */
+    @ExceptionHandler(LockedException.class)
+    public ResponseEntity<ApiErrorResponse> handleLocked(LockedException e) {
+        return respond(ApiErrorCode.ACCOUNT_LOCKED,
+                ApiErrorResponse.of(ApiErrorCode.ACCOUNT_LOCKED, LoginAttemptService.lockedMessage()));
     }
 
     /** 조회 실패 → 404 */

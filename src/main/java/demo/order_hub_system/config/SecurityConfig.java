@@ -1,10 +1,13 @@
 package demo.order_hub_system.config;
 
+import demo.order_hub_system.user.service.LoginAttemptService;
 import demo.order_hub_system.user.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.*;
 import org.springframework.core.annotation.Order;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.annotation.authentication.builders.AuthenticationManagerBuilder;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -35,6 +38,9 @@ public class SecurityConfig {
     // BCryptPasswordEncoder 빈 (PasswordEncoderConfig 에서 별도 정의 - 순환 참조 방지)
     private final PasswordEncoder passwordEncoder;
 
+    // login-lockout-20261108: 로그인 실패 횟수 기록/잠금
+    private final LoginAttemptService loginAttemptService;
+
     /**
      * DB 기반 인증 공급자 설정
      *
@@ -46,7 +52,8 @@ public class SecurityConfig {
      */
     @Bean
     public DaoAuthenticationProvider authenticationProvider() {
-        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userService);
+        // login-lockout-20261108: 실패/성공을 기록하는 Provider로 교체 (폼·API 로그인이 이 빈을 함께 씀)
+        DaoAuthenticationProvider provider = new LoginAttemptAuthenticationProvider(userService, loginAttemptService);
         provider.setPasswordEncoder(passwordEncoder);
         return provider;
     }
@@ -62,6 +69,11 @@ public class SecurityConfig {
     @Bean
     @Order(2)
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+        // login-lockout-20261108: 부모(전역) AuthenticationManager 연결을 끊는다.
+        //   이 체인의 매니저가 인증에 실패하면 부모에게 같은 Provider로 한 번 더 시도시키는데(전역 매니저에도 같은 빈이
+        //   자동 등록됨), 그러면 한 번의 로그인 실패가 2회로 기록되어 3번째 시도에 잠긴다. 위 provider만 쓰면 충분하다.
+        http.getSharedObject(AuthenticationManagerBuilder.class).parentAuthenticationManager(null);
+
         http
             // 위에서 만든 인증 공급자를 Security 에 등록
             .authenticationProvider(authenticationProvider())
@@ -80,7 +92,12 @@ public class SecurityConfig {
                 .loginPage("/auth/login")               // 커스텀 로그인 페이지 URL (GET)
                 .loginProcessingUrl("/auth/login")      // 폼 POST 처리 URL (Spring Security가 자동 처리)
                 .defaultSuccessUrl("/dashboard", true)  // 로그인 성공 후 이동할 URL
-                .failureUrl("/auth/login?error=true")   // 로그인 실패 시 이동할 URL
+                // login-lockout-20261108: failureUrl 고정 → 핸들러로 변경. 잠긴 계정이면 ?locked=true로 보내 안내 문구를 구분
+                .failureHandler((request, response, exception) -> {
+                    String target = (exception instanceof LockedException)
+                            ? "/auth/login?locked=true" : "/auth/login?error=true";
+                    response.sendRedirect(request.getContextPath() + target);
+                })
                 .permitAll()                            // 위 URL들은 모두 비로그인 접근 허용
             )
 

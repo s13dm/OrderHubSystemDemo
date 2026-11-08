@@ -2,6 +2,7 @@ package demo.order_hub_system.user.entity;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.ColumnDefault;
 import java.time.LocalDateTime;
 
 /**
@@ -70,6 +71,20 @@ public class User {
      */
     @Column(updatable = false)
     private LocalDateTime createdAt;
+
+    // login-lockout-20261108: 로그인 연속 실패 횟수. 재시작/다중 서버에서도 유지되도록 메모리가 아닌 DB에 저장.
+    //   @ColumnDefault("0"): 기존 행이 있는 테이블에 NOT NULL 컬럼을 추가해도 실패하지 않게 기본값을 DDL에 포함
+    @Column(nullable = false)
+    @ColumnDefault("0")
+    private int failedLoginAttempts;
+
+    // login-lockout-20261108: 이 시각 전까지 로그인 불가. null이면 잠기지 않음
+    private LocalDateTime lockedUntil;
+
+    // login-lockout-20261108: 현재 잠금 상태인지. 만료 시각이 지났으면 DB 값이 남아 있어도 잠긴 것이 아님
+    public boolean isLocked() {
+        return lockedUntil != null && lockedUntil.isAfter(LocalDateTime.now());
+    }
 
     /**
      * JPA 라이프사이클 콜백 - INSERT 직전에 자동 호출

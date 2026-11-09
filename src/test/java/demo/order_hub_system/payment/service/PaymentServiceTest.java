@@ -48,17 +48,22 @@ class PaymentServiceTest {
     private PaymentService paymentService;
 
     @Test
-    void sameIdempotencyKey_returnsExistingPaymentWithoutTouchingOrderOrWriter() {
-        // given: 이 키로 이미 승인 처리가 끝난 Payment가 있음
-        Payment existing = Payment.builder().id(100L).idempotencyKey("key-1").build();
+    void sameIdempotencyKey_returnsExistingPayment_afterAccessCheck_withoutWriting() {
+        // given: 이 키로 이미 승인 처리가 끝난 Payment가 있음 (주문 1번의 결제)
+        User user = user(1L, "user1");
+        Order order = order(1L, user, OrderStatus.COMPLETED);
+        Payment existing = Payment.builder().id(100L).idempotencyKey("key-1").order(order).build();
+        when(orderService.getOrder(1L, "user1")).thenReturn(order);
         when(paymentRepository.findByIdempotencyKey("key-1")).thenReturn(Optional.of(existing));
 
         // when
         Payment result = paymentService.approve(1L, "key-1", "user1");
 
-        // then: 그대로 반환하고, 주문 조회/저장/완료 처리는 전혀 건드리지 않는다(진짜 멱등 재생)
+        // then: 그대로 반환하고 저장/완료 처리는 하지 않는다(진짜 멱등 재생).
+        //   bind-idempotency-key-to-order-20261109: 접근 권한 검사(getOrder)는 이제 재생 전에도 수행된다
         assertThat(result).isSameAs(existing);
-        verifyNoInteractions(orderService, paymentWriter, userRepository);
+        verify(orderService, never()).completeAfterPayment(any(), any());
+        verifyNoInteractions(paymentWriter, userRepository);
     }
 
     @Test

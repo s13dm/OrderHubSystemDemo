@@ -101,6 +101,8 @@ git 커밋 순서 기준 (오래된 것 → 최신).
   - 관련 문서: `study/study_login-lockout-and-spring-security-provider.md`
 - **20. 결제 저장 + 주문 완료 처리를 한 트랜잭션으로 묶음 — 완료 처리 실패 시 "결제만 남는" 불일치 제거**
   - 관련 문서: `study/study_payment-and-order-completion-atomicity.md`
+- **21. 멱등성 키를 주문·접근 권한에 묶음 — 접근 검사를 키 조회보다 먼저, 키는 처음 쓴 주문에만 유효**
+  - 관련 문서: `study/study_idempotency-key-binding-to-order-and-access-check.md`
 
 ---
 
@@ -283,13 +285,16 @@ src/main/java/demo/order_hub_system/
 - **`PaymentOrderConsistencyTest`**
   - 검증 내용: 주문 완료 처리가 실패하면 결제도 롤백(결제 없음·주문 PENDING), 같은 키 재시도 시 결제 1건 + 주문 COMPLETED + 완료 이력 1건으로 복구 (수정 전 코드에서 실패함을 확인)
   - 방식: `@SpringBootTest` + `@MockitoSpyBean OrderService`, 트랜잭션 없이 커밋 후 직접 정리
+- **`PaymentIdempotencyKeyBindingTest`**
+  - 검증 내용: 남의 키로 권한 없는 주문 요청 → 접근 거부 / 같은 키를 다른 주문에 사용 → 거부, 그 주문은 미결제 / 같은 사용자·주문·키 재시도 → 기존 결제 반환 (앞의 둘은 수정 전 코드에서 실패함을 확인)
+  - 방식: `@SpringBootTest`, 사용자 2명·주문 2건, 트랜잭션 없이 커밋 후 직접 정리
 - **`OrderControllerPaymentTest`**
   - 검증 내용: 결제 승인 성공/이미 결제됨(409성)/타인 주문(403성) 3분기에서 500/403 대신 리다이렉트+Flash 메시지
   - 방식: MockMvc + `@MockitoBean PaymentService`
 
 - 참고: Spring Boot 4.1.0에서는 `@DataJpaTest`/`@AutoConfigureMockMvc`를 쓸 수 없어서,
   `@SpringBootTest` + `EntityManager` / `MockMvcBuilders.webAppContextSetup().apply(springSecurity())`로 대체함
-- 전체 테스트: 141건 (2026-11-09 기준, 모두 통과. 간헐 실패하던 `DashboardApiControllerTest`는 17단계에서 해결)
+- 전체 테스트: 144건 (2026-11-09 기준, 모두 통과. 간헐 실패하던 `DashboardApiControllerTest`는 17단계에서 해결)
 
 **프론트(`front/`) 테스트** — `front/`가 2026-11-08에 제거되어 더 이상 없다 (`client.test.ts`, `fieldErrors.test.ts` 등 Vitest 테스트 포함). 과거 기록은 8장·`process/process_20260927_9.md` 참고
 
@@ -538,6 +543,15 @@ src/main/java/demo/order_hub_system/
 - **겪은 환경 문제**: 9장의 iCloud 복사본 문제가 이번에도 재발해 첫 실행이 실패 — `find build -depth -name '* [0-9]*' -exec rm -rf {} +` 후 재실행
 - **고치지 않은 허점(9장 등록)**: 키가 사용자·주문에 안 묶임(권한 검사보다 앞선 early return), `REQUIRES_NEW` 커넥션 2개 점유, 넓은 `catch`, 안쪽 트랜잭션의 주문 상태 재검사 없음, 과거에 생긴 불일치 데이터 미복구
 - 개념: `study/study_payment-and-order-completion-atomicity.md`
+
+**19단계 — 2026-11-09 멱등성 키를 주문·접근 권한에 묶기 (브랜치 `bind-idempotency-key-to-order-20261109`)**
+
+- **문제(코드로 확인, 테스트 2건이 수정 전 실패)**: `approve()` 맨 앞의 키 조회가 접근 권한 검사보다 먼저, 그리고 키가 어느 주문의 것인지 보지 않고 실행됨 → ① 남의 결제 키로 권한 없는 주문 요청해도 그 결제를 돌려받음 ② 같은 키를 다른 주문에 쓰면 예외 없이 성공처럼 보이는데 그 주문은 결제되지 않음
+- **수정**: `orderService.getOrder`(접근 검사)를 키 조회 앞으로 이동. 기존 결제를 찾으면 `Payment.isForOrder(orderId)`로 같은 주문인지 확인하고 아니면 `IllegalStateException("다른 주문에 이미 사용된 멱등성 키입니다")`. 동시 요청 후 재조회 경로(`PaymentWriter.findByIdempotencyKey(key, orderId)`)도 같은 검사(REQUIRES_NEW 트랜잭션 안에서)
+- **결정**: 사용자 바인딩은 접근 권한 검사로 얻고, `approvedBy`와의 정확한 일치까지는 요구하지 않음(관리자 승인 결제를 주문자가 재전송하는 정상 흐름을 막지 않기 위해). 비용: 재생 요청도 주문 조회 쿼리 1건 증가
+- **TDD/검증**: `PaymentIdempotencyKeyBindingTest`(3) Red 2건 확인 → 구현 → 전체 144건 통과. 변이 확인(주문 불일치 검사 off → 해당 테스트 실패) 후 원복. `PaymentServiceTest` 재생 테스트는 "접근 검사 후 재생"으로 기대값 갱신
+- **직접 테스트하지 못한 것**: 동시 요청 재조회 경로의 불일치 분기(결정적 재현 어려움)
+- 개념: `study/study_idempotency-key-binding-to-order-and-access-check.md`
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -560,7 +574,7 @@ src/main/java/demo/order_hub_system/
 
 **백엔드·인프라 학습 로드맵 (2026-10-27 논의, 11단계에서 결제+멱등성 구현 완료)**
 - [x] ~~결제 승인 시뮬레이션 + 멱등성~~ — 11단계에서 구현 완료 (`payment` 도메인, DB unique 제약 + REQUIRES_NEW, 테스트 9건)
-- [ ] 결제 멱등성 후속 허점(`study/study_payment-and-order-completion-atomicity.md` 6장): ① 키를 사용자·주문에 묶고 권한 검사를 early return 앞으로 이동(다른 사람의 결제를 돌려줄 수 있음) ② `REQUIRES_NEW`가 요청당 커넥션 2개를 잡음(풀 크기만큼 동시 요청 시 교착 가능, 부하 테스트로 확인 필요) ③ `DataIntegrityViolationException` catch가 넓음 + 키 길이/형식 검증 없음 ④ 안쪽 트랜잭션에서 주문 상태를 재검사하지 않아 취소와 경합 가능 ⑤ 이미 생긴 "결제 있음 + 주문 PENDING" 데이터가 있다면 복구 안 됨
+- [ ] 결제 멱등성 후속 허점(`study/study_payment-and-order-completion-atomicity.md` 6장): ① ~~키를 사용자·주문에 묶고 권한 검사를 early return 앞으로 이동~~ — 19단계에서 해결(동시 재조회 경로의 불일치 분기는 미테스트) ② `REQUIRES_NEW`가 요청당 커넥션 2개를 잡음(풀 크기만큼 동시 요청 시 교착 가능, 부하 테스트로 확인 필요) ③ `DataIntegrityViolationException` catch가 넓음 + 키 길이/형식 검증 없음 ④ 안쪽 트랜잭션에서 주문 상태를 재검사하지 않아 취소와 경합 가능 ⑤ 이미 생긴 "결제 있음 + 주문 PENDING" 데이터가 있다면 복구 안 됨
 - [ ] 결제 승인은 **항상 성공**하도록 단순화했다. 승인 실패/재시도/외부 PG 장애 재현(로드맵 6번)은 아직 구현 전 — 이걸 하려면 `Payment`에 상태(enum)를 다시 도입해야 한다
 - [ ] 다음 학습 과제를 선택한다. 권장 후보는 **Flyway 기반 스키마 관리**, **주문 상태 머신(허용 전이 명시)**, 또는 관측성(Actuator·Prometheus·Grafana)이다.
 - [ ] 학습 방식(10단계)에 따라 과제마다 **실패 시나리오 체크리스트와 가설**을 먼저 작성하고, 관측성은 다음 과제 이후 도입해 낙관적 락 충돌률 측정과 연결한다.

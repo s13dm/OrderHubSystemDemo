@@ -48,19 +48,26 @@ public class PaymentService {
      * @param idempotencyKey 요청을 식별하는 멱등성 키 - 같은 키로 다시 들어오면 재시도로 간주
      * @param username       요청자 (본인 주문이거나 ADMIN이어야 함 - OrderService.getOrder()가 검사)
      * @return 이번에 새로 승인했든, 같은 키의 기존 결과를 돌려줬든 최종 Payment
-     * @throws org.springframework.security.access.AccessDeniedException 타인의 주문인 경우 (OrderService.getOrder())
-     * @throws IllegalStateException 이미 결제된 주문/취소된 주문/완료된 주문에 결제를 시도한 경우
+     * @throws org.springframework.security.access.AccessDeniedException 타인의 주문인 경우 (OrderService.getOrder()) - 같은 키 재요청이어도 가장 먼저 검사한다
+     * @throws IllegalStateException 이미 결제된 주문/취소된 주문/완료된 주문에 결제를 시도했거나, 키를 다른 주문에 재사용한 경우
      */
     @Transactional
     public Payment approve(Long orderId, String idempotencyKey, String username) {
+        // 본인 주문이거나 ADMIN인지는 기존 OrderService의 접근 제어를 그대로 재사용
+        // bind-idempotency-key-to-order-20261109: 키 조회보다 먼저 검사한다. 예전에는 키 조회가 앞서서,
+        //   접근 권한이 없는 주문 요청에도 같은 키의 결제를 돌려줬다 (남의 결제 정보 노출)
+        Order order = orderService.getOrder(orderId, username);
+
         // 0. 같은 키로 이미 처리된 요청이면 그대로 반환 - 재시도/더블클릭에 안전(멱등)
+        //    단, 키는 "처음 쓴 주문"에만 유효하다. 다른 주문에 쓰면 거부한다 (성공처럼 보이는데 결제가 없는 상황 방지)
         Optional<Payment> alreadyProcessed = paymentRepository.findByIdempotencyKey(idempotencyKey);
         if (alreadyProcessed.isPresent()) {
+            if (!alreadyProcessed.get().isForOrder(orderId)) {
+                throw new IllegalStateException(PaymentWriter.KEY_USED_FOR_OTHER_ORDER);
+            }
             return alreadyProcessed.get();
         }
 
-        // 본인 주문이거나 ADMIN인지는 기존 OrderService의 접근 제어를 그대로 재사용
-        Order order = orderService.getOrder(orderId, username);
         User approvedBy = findUser(username);
 
         // 이미 이 주문에 승인된 결제가 있는데 "다른" 키로 또 요청한 경우 - 진짜 충돌
@@ -81,7 +88,7 @@ public class PaymentService {
             // 위의 애플리케이션 체크를 통과한 뒤, 저장 직전에 다른 요청이 먼저 커밋한 경우.
             // 같은 idempotencyKey로 재조회되면 "나와 동일한 요청이 먼저 끝남" = 멱등하게 그 결과를 반환.
             // 못 찾으면 "다른 요청(다른 키)이 이 주문을 먼저 결제함" = 진짜 충돌이므로 예외로 알린다.
-            return paymentWriter.findByIdempotencyKey(idempotencyKey)
+            return paymentWriter.findByIdempotencyKey(idempotencyKey, orderId)
                     .orElseThrow(() -> new IllegalStateException("이미 결제된 주문입니다"));
         }
     }

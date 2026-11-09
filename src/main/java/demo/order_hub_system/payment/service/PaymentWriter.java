@@ -80,8 +80,24 @@ public class PaymentWriter {
         return saved;
     }
 
+    /** bind-idempotency-key-to-order-20261109: 키를 다른 주문에 재사용했을 때의 안내 문구 (PaymentService도 사용) */
+    static final String KEY_USED_FOR_OTHER_ORDER = "다른 주문에 이미 사용된 멱등성 키입니다";
+
+    /**
+     * 같은 키의 결제를 새 트랜잭션에서 재조회한다.
+     *
+     * bind-idempotency-key-to-order-20261109: 찾은 결제가 요청한 주문의 것이 아니면 예외로 막는다
+     * (같은 키를 다른 주문에 동시에 쓴 경우에도 남의 결제를 돌려주지 않게 하려는 것).
+     * 검사는 이 트랜잭션 안에서 한다 - 반환 후(영속성 컨텍스트가 닫힌 뒤)에 지연 로딩 연관에 접근하지 않으려는 안전장치.
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)
-    public Optional<Payment> findByIdempotencyKey(String idempotencyKey) {
-        return paymentRepository.findByIdempotencyKey(idempotencyKey);
+    public Optional<Payment> findByIdempotencyKey(String idempotencyKey, Long orderId) {
+        Optional<Payment> found = paymentRepository.findByIdempotencyKey(idempotencyKey);
+        found.ifPresent(payment -> {
+            if (!payment.isForOrder(orderId)) {
+                throw new IllegalStateException(KEY_USED_FOR_OTHER_ORDER);
+            }
+        });
+        return found;
     }
 }

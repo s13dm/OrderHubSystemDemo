@@ -82,6 +82,15 @@ public class Payment {
     @Column(updatable = false)
     private LocalDateTime createdAt;
 
+    /**
+     * 이 결제가 해당 주문의 것인지 (bind-idempotency-key-to-order-20261109)
+     * 멱등성 키가 "처음 쓴 주문"에만 유효하도록 재사용 요청을 검사하는 데 쓴다.
+     * order.getId()는 지연 로딩 프록시여도 쿼리 없이 id를 돌려준다.
+     */
+    public boolean isForOrder(Long orderId) {
+        return order != null && order.getId().equals(orderId);
+    }
+
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();

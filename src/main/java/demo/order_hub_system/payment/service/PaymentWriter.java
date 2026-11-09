@@ -1,6 +1,9 @@
 package demo.order_hub_system.payment.service;
 
+import demo.order_hub_system.common.exception.ResourceNotFoundException;
 import demo.order_hub_system.order.entity.Order;
+import demo.order_hub_system.order.repository.OrderRepository;
+import demo.order_hub_system.order.service.OrderService;
 import demo.order_hub_system.payment.entity.Payment;
 import demo.order_hub_system.payment.repository.PaymentRepository;
 import demo.order_hub_system.user.entity.User;
@@ -17,7 +20,7 @@ import java.util.Optional;
  *
  * 왜 PaymentService 안의 메서드로 두지 않았는가 (self-invocation 함정):
  *   @Transactional(propagation = REQUIRES_NEW)는 Spring AOP 프록시를 통해 호출돼야 적용된다.
- *   만약 PaymentService.approve() 안에서 같은 클래스의 insert()를 this.insert(...)로 호출하면
+ *   만약 PaymentService.approve() 안에서 같은 클래스의 insert 메서드를 this.insert(...)로 호출하면
  *   프록시를 거치지 않는 "self-invocation"이 되어 REQUIRES_NEW가 조용히 무시되고
  *   바깥 트랜잭션 안에서 그대로 실행된다 (PessimisticLockTestHelper의 주석과 동일한 함정).
  *   그래서 완전히 다른 빈으로 분리해, PaymentService가 프록시를 통해 호출하게 만들었다.
@@ -43,9 +46,24 @@ import java.util.Optional;
 public class PaymentWriter {
 
     private final PaymentRepository paymentRepository;
+    private final OrderRepository orderRepository;
+    private final OrderService orderService;
 
+    /**
+     * 결제 저장 + 주문 완료 처리를 "하나의 새 트랜잭션"으로 묶어서 실행한다.
+     *
+     * fix-payment-order-consistency-20261109: 예전에는 INSERT만 REQUIRES_NEW로 먼저 커밋하고
+     * 주문 완료 처리는 바깥 트랜잭션에서 따로 했다. 그 사이에 완료 처리가 실패하면
+     * "결제는 있는데 주문은 PENDING"인 상태가 남고, 같은 키 재시도로도 복구되지 않았다.
+     * 둘을 같은 트랜잭션에 넣으면 완료 처리 실패 시 결제 INSERT도 함께 롤백된다.
+     *
+     * 주문은 바깥 트랜잭션의 엔티티를 쓰지 않고 이 트랜잭션 안에서 다시 조회한다
+     * (다른 영속성 컨텍스트의 엔티티를 바꾸면 변경 감지가 되지 않아 UPDATE가 안 나간다).
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public Payment insert(Order order, String idempotencyKey, User approvedBy) {
+    public Payment insertAndCompleteOrder(Long orderId, String idempotencyKey, User approvedBy) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new ResourceNotFoundException("주문을 찾을 수 없습니다"));
         Payment payment = Payment.builder()
                 .order(order)
                 .idempotencyKey(idempotencyKey)
@@ -55,7 +73,11 @@ public class PaymentWriter {
                 .build();
         // saveAndFlush : INSERT를 이 메서드 안에서 즉시 실행해, unique 제약 위반이면
         // 이 REQUIRES_NEW 트랜잭션이 커밋되기 전에(=여기서) 예외가 발생하게 한다
-        return paymentRepository.saveAndFlush(payment);
+        Payment saved = paymentRepository.saveAndFlush(payment);
+
+        // 결제 승인 후 주문 상태 전이는 OrderService가 책임진다 (REQUIRED라서 이 트랜잭션에 합류)
+        orderService.completeAfterPayment(order, approvedBy);
+        return saved;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, readOnly = true)

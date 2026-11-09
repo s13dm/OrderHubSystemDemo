@@ -99,6 +99,8 @@ git 커밋 순서 기준 (오래된 것 → 최신).
   - 관련 문서: `study/study_password-policy-and-bcrypt-72-byte-limit.md`
 - **19. 로그인 실패 횟수 제한 — 5회 연속 실패 시 15분 잠금(계정 기준, DB 저장), 화면 폼·JSON 로그인 공통 적용**
   - 관련 문서: `study/study_login-lockout-and-spring-security-provider.md`
+- **20. 결제 저장 + 주문 완료 처리를 한 트랜잭션으로 묶음 — 완료 처리 실패 시 "결제만 남는" 불일치 제거**
+  - 관련 문서: `study/study_payment-and-order-completion-atomicity.md`
 
 ---
 
@@ -273,18 +275,21 @@ src/main/java/demo/order_hub_system/
   - 검증 내용: 컨텍스트 로딩
   - 방식: H2
 - **`PaymentServiceTest`**
-  - 검증 내용: 같은 idempotencyKey 재요청 시 기존 Payment 그대로 반환(멱등), 다른 키로 이미 결제된 주문 재시도 시 충돌 예외, 취소/완료 주문 결제 거부, 정상 승인 시 주문 완료 처리 호출
+  - 검증 내용: 같은 idempotencyKey 재요청 시 기존 Payment 그대로 반환(멱등), 다른 키로 이미 결제된 주문 재시도 시 충돌 예외, 취소/완료 주문 결제 거부, 정상 승인 시 `PaymentWriter.insertAndCompleteOrder` 호출(서비스가 완료 처리를 따로 호출하지 않음)
   - 방식: Mockito 단위 테스트
 - **`PaymentIdempotencyConcurrencyTest`**
   - 검증 내용: 같은 idempotencyKey로 동시 요청 2건 → Payment 1건만 생성, 주문 COMPLETED 전이 1건만 기록 (REQUIRES_NEW 제거 시 `UnexpectedRollbackException`으로 실패하는 변이 확인 완료)
   - 방식: 실제 스레드 2개 + `CountDownLatch`
+- **`PaymentOrderConsistencyTest`**
+  - 검증 내용: 주문 완료 처리가 실패하면 결제도 롤백(결제 없음·주문 PENDING), 같은 키 재시도 시 결제 1건 + 주문 COMPLETED + 완료 이력 1건으로 복구 (수정 전 코드에서 실패함을 확인)
+  - 방식: `@SpringBootTest` + `@MockitoSpyBean OrderService`, 트랜잭션 없이 커밋 후 직접 정리
 - **`OrderControllerPaymentTest`**
   - 검증 내용: 결제 승인 성공/이미 결제됨(409성)/타인 주문(403성) 3분기에서 500/403 대신 리다이렉트+Flash 메시지
   - 방식: MockMvc + `@MockitoBean PaymentService`
 
 - 참고: Spring Boot 4.1.0에서는 `@DataJpaTest`/`@AutoConfigureMockMvc`를 쓸 수 없어서,
   `@SpringBootTest` + `EntityManager` / `MockMvcBuilders.webAppContextSetup().apply(springSecurity())`로 대체함
-- 전체 테스트: 140건 (2026-11-08 기준, 모두 통과. 간헐 실패하던 `DashboardApiControllerTest`는 17단계에서 해결)
+- 전체 테스트: 141건 (2026-11-09 기준, 모두 통과. 간헐 실패하던 `DashboardApiControllerTest`는 17단계에서 해결)
 
 **프론트(`front/`) 테스트** — `front/`가 2026-11-08에 제거되어 더 이상 없다 (`client.test.ts`, `fieldErrors.test.ts` 등 Vitest 테스트 포함). 과거 기록은 8장·`process/process_20260927_9.md` 참고
 
@@ -523,6 +528,16 @@ src/main/java/demo/order_hub_system/
 - **하지 않은 것**: 대시보드 테스트를 "기준값 + 3"으로 바꾸는 방어 — 다른 테스트의 누수를 가려서 근본 원인 수정을 택함
 - **겪은 환경 문제**: 검증 중 `build/classes`에 `…Test 2.class`, `order 3/` 같은 복사본이 수백 개 생겨 테스트가 실행되지 않음(iCloud 동기화 충돌로 추정). `/tmp` worktree에서 검증해 우회. 9장에 등록
 - 개념: `study/study_flaky-test-shared-db-leak-and-class-order.md`
+
+**18단계 — 2026-11-09 결제 저장 + 주문 완료 처리 원자화 (브랜치 `fix-payment-order-consistency-20261109`)**
+
+- **계기**: 사용자가 "결제 멱등성이 대용량 서비스에서 쓰는 방식인지, 허점은 없는지" 질문 → 코드 점검에서 허점 5개 도출(코드 추론) → 가장 심각한 1번을 수정
+- **문제**: 결제 INSERT(`REQUIRES_NEW`)가 먼저 커밋되고 주문 완료 처리는 바깥 트랜잭션에서 따로 실행 → 완료 처리 실패 시 "결제 있음 + 주문 PENDING"이 남고, 같은 키 재시도는 맨 앞 분기가 결제만 돌려줘 복구되지 않음
+- **수정**: `PaymentWriter.insert()` → `insertAndCompleteOrder(orderId, key, user)`. 새 트랜잭션 안에서 주문을 id로 다시 조회하고(바깥 영속성 컨텍스트의 엔티티는 변경 감지가 안 됨) 결제 저장 + `orderService.completeAfterPayment`를 함께 실행. `PaymentService`는 이를 한 번 호출하고 unique 위반 catch는 유지
+- **TDD**: `PaymentOrderConsistencyTest` 신규 — 수정 전 실패(Red) 확인 → 구현 → 통과. `PaymentServiceTest` 기대값 갱신. 전체 141건 통과, JUnit 클래스 순서 고정 실행도 통과
+- **겪은 환경 문제**: 9장의 iCloud 복사본 문제가 이번에도 재발해 첫 실행이 실패 — `find build -depth -name '* [0-9]*' -exec rm -rf {} +` 후 재실행
+- **고치지 않은 허점(9장 등록)**: 키가 사용자·주문에 안 묶임(권한 검사보다 앞선 early return), `REQUIRES_NEW` 커넥션 2개 점유, 넓은 `catch`, 안쪽 트랜잭션의 주문 상태 재검사 없음, 과거에 생긴 불일치 데이터 미복구
+- 개념: `study/study_payment-and-order-completion-atomicity.md`
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -545,6 +560,7 @@ src/main/java/demo/order_hub_system/
 
 **백엔드·인프라 학습 로드맵 (2026-10-27 논의, 11단계에서 결제+멱등성 구현 완료)**
 - [x] ~~결제 승인 시뮬레이션 + 멱등성~~ — 11단계에서 구현 완료 (`payment` 도메인, DB unique 제약 + REQUIRES_NEW, 테스트 9건)
+- [ ] 결제 멱등성 후속 허점(`study/study_payment-and-order-completion-atomicity.md` 6장): ① 키를 사용자·주문에 묶고 권한 검사를 early return 앞으로 이동(다른 사람의 결제를 돌려줄 수 있음) ② `REQUIRES_NEW`가 요청당 커넥션 2개를 잡음(풀 크기만큼 동시 요청 시 교착 가능, 부하 테스트로 확인 필요) ③ `DataIntegrityViolationException` catch가 넓음 + 키 길이/형식 검증 없음 ④ 안쪽 트랜잭션에서 주문 상태를 재검사하지 않아 취소와 경합 가능 ⑤ 이미 생긴 "결제 있음 + 주문 PENDING" 데이터가 있다면 복구 안 됨
 - [ ] 결제 승인은 **항상 성공**하도록 단순화했다. 승인 실패/재시도/외부 PG 장애 재현(로드맵 6번)은 아직 구현 전 — 이걸 하려면 `Payment`에 상태(enum)를 다시 도입해야 한다
 - [ ] 다음 학습 과제를 선택한다. 권장 후보는 **Flyway 기반 스키마 관리**, **주문 상태 머신(허용 전이 명시)**, 또는 관측성(Actuator·Prometheus·Grafana)이다.
 - [ ] 학습 방식(10단계)에 따라 과제마다 **실패 시나리오 체크리스트와 가설**을 먼저 작성하고, 관측성은 다음 과제 이후 도입해 낙관적 락 충돌률 측정과 연결한다.

@@ -27,7 +27,7 @@ import java.util.Optional;
  *   2) DB unique 제약 - 1)의 조회와 실제 저장(INSERT) 사이에는 틈이 있어서, 두 요청이
  *      동시에 들어오면 둘 다 "없음"을 보고 둘 다 저장을 시도할 수 있다(TOCTOU 레이스 컨디션).
  *      Payment.idempotencyKey/Payment.order에 걸린 DB unique 제약이 그 중 하나만 통과시키고,
- *      나머지 하나는 PaymentWriter.insert()에서 DataIntegrityViolationException으로 실패한다.
+ *      나머지 하나는 PaymentWriter.insertAndCompleteOrder()에서 DataIntegrityViolationException으로 실패한다.
  *      그 실패를 여기서 catch해 "진짜 재시도(같은 키)"인지 "진짜 충돌(다른 키)"인지 구분해서
  *      각각 다르게 응답한다.
  * (참고: study/study_payment-approval-idempotency.md)
@@ -74,9 +74,9 @@ public class PaymentService {
             throw new IllegalStateException("이미 완료된 주문입니다");
         }
 
-        Payment saved;
         try {
-            saved = paymentWriter.insert(order, idempotencyKey, approvedBy);
+            // fix-payment-order-consistency-20261109: 결제 저장과 주문 완료 처리를 같은 트랜잭션에서 처리 (함께 성공/함께 롤백)
+            return paymentWriter.insertAndCompleteOrder(order.getId(), idempotencyKey, approvedBy);
         } catch (DataIntegrityViolationException e) {
             // 위의 애플리케이션 체크를 통과한 뒤, 저장 직전에 다른 요청이 먼저 커밋한 경우.
             // 같은 idempotencyKey로 재조회되면 "나와 동일한 요청이 먼저 끝남" = 멱등하게 그 결과를 반환.
@@ -84,11 +84,6 @@ public class PaymentService {
             return paymentWriter.findByIdempotencyKey(idempotencyKey)
                     .orElseThrow(() -> new IllegalStateException("이미 결제된 주문입니다"));
         }
-
-        // 결제 승인 후 주문 상태 전이는 OrderService가 책임진다 (의존 방향: payment → order)
-        orderService.completeAfterPayment(order, approvedBy);
-
-        return saved;
     }
 
     /**

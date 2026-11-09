@@ -40,7 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   CountDownLatch로 두 스레드가 같은 시점에 approve()에 진입하도록 맞춘다.
  *
  * 이 테스트가 통과하려면(Green):
- *   - PaymentWriter.insert()가 REQUIRES_NEW로 분리되어 있어야 하고
+ *   - PaymentWriter.insertAndCompleteOrder()가 REQUIRES_NEW로 분리되어 있어야 하고
  *   - Payment.idempotencyKey에 DB unique 제약이 걸려 있어야 하고
  *   - PaymentService.approve()가 그 제약 위반(DataIntegrityViolationException)을 잡아
  *     기존 결과로 멱등하게 되돌려줘야 한다.

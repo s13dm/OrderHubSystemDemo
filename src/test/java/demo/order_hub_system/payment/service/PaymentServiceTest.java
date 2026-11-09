@@ -76,7 +76,7 @@ class PaymentServiceTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("이미 결제된 주문입니다");
 
-        verify(paymentWriter, never()).insert(any(), any(), any());
+        verify(paymentWriter, never()).insertAndCompleteOrder(any(), any(), any());
         verify(orderService, never()).completeAfterPayment(any(), any());
     }
 
@@ -94,7 +94,7 @@ class PaymentServiceTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("취소된 주문은 결제할 수 없습니다");
 
-        verify(paymentWriter, never()).insert(any(), any(), any());
+        verify(paymentWriter, never()).insertAndCompleteOrder(any(), any(), any());
     }
 
     @Test
@@ -122,12 +122,14 @@ class PaymentServiceTest {
         when(orderService.getOrder(10L, "user1")).thenReturn(order);
         when(userRepository.findByUsername("user1")).thenReturn(Optional.of(user));
         when(paymentRepository.findByOrder(order)).thenReturn(Optional.empty());
-        when(paymentWriter.insert(eq(order), eq("key-5"), eq(user))).thenReturn(saved);
+        when(paymentWriter.insertAndCompleteOrder(eq(10L), eq("key-5"), eq(user))).thenReturn(saved);
 
         Payment result = paymentService.approve(10L, "key-5", "user1");
 
+        // fix-payment-order-consistency-20261109: 주문 완료 처리는 결제 저장과 같은 트랜잭션(PaymentWriter) 안에서 일어난다.
+        //   서비스가 따로 호출하면 다시 "결제만 커밋된" 틈이 생기므로 호출하지 않는 것을 고정한다.
         assertThat(result).isSameAs(saved);
-        verify(orderService).completeAfterPayment(order, user);
+        verify(orderService, never()).completeAfterPayment(any(), any());
     }
 
     private User user(Long id, String username) {

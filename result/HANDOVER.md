@@ -4,7 +4,7 @@
 > 지금까지의 기능 구현 · 학습 문서(`study/`) · 작업 기록(`process/`) · 남은 과제를 한 곳에 요약한 문서입니다.
 > 자세한 내용은 각 섹션에 적힌 원본 문서를 참고하세요.
 >
-> 작성일: 2026-09-27 (최종 갱신: 2026-11-08)
+> 작성일: 2026-09-27 (최종 갱신: 2026-12-15)
 
 ---
 
@@ -19,7 +19,7 @@
 7. [테스트 현황](#7-테스트-현황)
 8. [최근 세션 작업 내역](#8-최근-세션-작업-내역)
 9. [남은 과제 / 알려진 이슈](#9-남은-과제--알려진-이슈)
-10. [작업 규칙 (AGENTS.md 요약)](#10-작업-규칙-agentsmd-요약)
+10. [작업 규칙 (CLAUDE.md 요약)](#10-작업-규칙-claudemd-요약)
 
 ---
 
@@ -552,6 +552,12 @@ src/main/java/demo/order_hub_system/
 - **TDD/검증**: `PaymentIdempotencyKeyBindingTest`(3) Red 2건 확인 → 구현 → 전체 144건 통과. 변이 확인(주문 불일치 검사 off → 해당 테스트 실패) 후 원복. `PaymentServiceTest` 재생 테스트는 "접근 검사 후 재생"으로 기대값 갱신
 - **직접 테스트하지 못한 것**: 동시 요청 재조회 경로의 불일치 분기(결정적 재현 어려움)
 - 개념: `study/study_idempotency-key-binding-to-order-and-access-check.md`
+
+**20단계 — 2026-12-15 브랜치/문서 정리 (코드 변경 없음, 문서만)**
+
+- 10장을 `AGENTS.md` 요약에서 현행 `CLAUDE.md` 요약으로 교체(브랜치 `작업-내용-날짜`, 주석은 브랜치명+이유만, 파일명은 영어 슬러그·날짜 없음). 목차 링크도 함께 수정
+- 로컬 브랜치 정리 항목 확인: 클라우드 클론에는 대상 로컬 브랜치가 없어 삭제할 것이 없었음. `claude/fix-ddl-auto-create`(= 옛 `externalize-db-credentials` 작업)는 PR 없이 `main` 미반영임을 확인
+- 원격 브랜치는 삭제하지 않음(사용자 판단)
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -559,8 +565,8 @@ src/main/java/demo/order_hub_system/
 **작업 관련**
 - [x] ~~PR #25~#28 머지~~ (모두 완료)
 - [x] ~~PR #55 머지~~ (2026-11-08 완료, `main` 머지 커밋 `035a6b2`). 다만 같은 날 늦게 push한 핸드오버 커밋은 머지 시점에 PR에 들어가지 못해 이 PR(`claude/handover-update-5`)로 따로 반영했다 — **머지 전에 push 반영 여부를 확인할 것**
-- [ ] 머지 후 로컬 브랜치 정리: `claude/order-status-transition-guard`, `claude/handover-update-5`
-- [ ] 이 세션 시작 시점의 로컬 브랜치는 `claude/externalize-db-credentials`(PR 미생성 상태일 수 있음, 최근 커밋 `ff0d508` ddl-auto 개념 정리)였다 — 해당 작업의 PR 여부를 확인할 것
+- [x] ~~머지 후 로컬 브랜치 정리: `claude/order-status-transition-guard`, `claude/handover-update-5`~~ — 2026-12-15 확인: 클라우드 세션 클론에는 해당 로컬 브랜치가 없음(로컬 PC에서만 `git branch -d` 필요). 원격 브랜치는 PR #55 머지 완료 상태이나 삭제는 사용자 판단으로 남김
+- [ ] `claude/externalize-db-credentials`는 원격에 없고, 해당 작업(`ff0d508`)은 `origin/claude/fix-ddl-auto-create`에 있다. 2026-12-15 확인: 이 브랜치는 **PR이 없고 `main`에 미반영**(분기점이 PR #49) — 아래 `ddl-auto` 과제로 처리
 
 **코드 관련**
 - [ ] 로그인 잠금 후속: IP 기준 제한 없음(한 IP가 여러 아이디를 순회하는 공격은 못 막음), 한도·시간이 코드 상수(`LoginAttemptService`), **관리자 수동 잠금 해제 없음 — `admin` 계정도 15분 잠길 수 있음**, 잠금/해제 이력 미기록 (`study/study_login-lockout-and-spring-security-provider.md` 9장)
@@ -608,8 +614,11 @@ src/main/java/demo/order_hub_system/
 
 ---
 
-## 10. 작업 규칙 (AGENTS.md 요약)
+## 10. 작업 규칙 (CLAUDE.md 요약)
 
-- 코드: 한국어 상세 주석("왜"까지), 버그 수정 시 수정 전/후 + 참고 문서 링크, 회귀 테스트 필수
-- 문서: 개념 정리 → `study/`, 작업 과정 → `process/`. 현재 `AGENTS.md`에 따라 새 파일명은 내용을 영어 한 줄로 요약하고 작성일(`yyyymmdd`)을 포함한다. 기존 순번/날짜 방식 파일은 그대로 유지
-- Git: `main` 직접 커밋 금지, `Codex/<작업-내용>` 브랜치 + PR **생성까지만** (**직접 main 머지 금지**, 머지는 사용자가 수행), 한국어 커밋 메시지, 성격별 커밋 분리, 커밋 전 관련 테스트 실행, 산출물 커밋 금지
+> 원본은 프로젝트 루트의 `CLAUDE.md`. 이 절은 요약일 뿐이므로 어긋나면 `CLAUDE.md`가 우선한다.
+
+- 시작/종료: 새 세션은 이 문서(`result/HANDOVER.md`)를 먼저 읽고, 작업이 끝나면 8장 "최근 세션 작업 내역"과 9장 "남은 과제"를 갱신
+- 코드: 새로 쓰거나 고친 코드에는 **수정한 브랜치 이름과 이유만 간단히** 주석으로 단다. 기능 변경/버그 수정에는 회귀 테스트를 함께 작성(Red → Green)하고, 테스트 클래스 상단에 "무엇을 검증하는지"를 한국어 주석으로 설명
+- 문서: 개념 정리 → `study/study_*.md`, 작업 과정 → `process/process_*.md`. 새 파일명은 **내용을 한 줄로 요약한 영어 슬러그**(예: `study_login-lockout-and-spring-security-provider.md`). 날짜(`yyyymmdd`)는 파일명에 쓰지 않는다(기존 순번/날짜 방식 파일은 그대로 유지). `study`/`process` 외 산출물은 `result/` 하위에 저장
+- Git: `main` 직접 커밋 금지, `작업-내용-날짜(YYYYMMDD)` 브랜치(예: `login-lockout-20261108`) + PR **생성까지만**(직접 main 머지 금지, 머지는 사용자가 수행). 한국어 커밋 메시지(첫 줄 요약 + 본문 bullet), 성격이 다른 변경은 커밋 분리, 커밋 전 관련 테스트(`./gradlew test --tests '<테스트명>'`) 실행, `tmp/`·`output/`·`deps.txt` 같은 산출물은 커밋하지 않음

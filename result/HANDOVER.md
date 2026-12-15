@@ -574,6 +574,14 @@ src/main/java/demo/order_hub_system/
 - **TDD/검증**: Red(`missing table`) → V1 → 통과. 변이 확인(V1에서 `locked_until` 제거 → `missing column` 실패 후 원복). `FlywayConfigTest`(3), `FlywayMigrationTest`(2) 추가, 전체 152건 통과(클래스 순서 고정 실행도 통과)
 - **⚠️ 미검증**: 실제 MySQL에서 V1 실행, 기존 `orderdb` baseline + `validate` 통과 여부(이 환경엔 MySQL/Docker 없음). 사용자 PC에서 확인 필요 — 9장 참고
 - 개념: `study/study_flyway-schema-migration.md`, 과정: `process/process_flyway-baseline-setup.md`
+
+**23단계 — 2026-12-15 Flyway MySQL 실검증 (브랜치 `verify-flyway-mysql-20261215`, 코드 변경 없음, 문서만)**
+
+- 22단계에서 미뤄뒀던 "실제 MySQL에서 Flyway 동작 확인"을 사용자 PC(Docker)에서 진행
+- **환경 정리**: 3개월 전부터 남아있던 도커 볼륨(`order_hub_system_mysql_data`)과, 포트 8082를 선점한 IntelliJ 로컬 프로세스(12일째 실행 중)를 사용자 확인 후 정리
+- **② 기존 DB + baseline**: 남아있던 오래된 볼륨(결제 기능 이전 스키마, `payments` 테이블 없음)에 baseline-on-migrate 적용 → Flyway는 "성공"으로 기록했지만 뒤따른 Hibernate `validate`가 `missing table [payments]`로 기동을 막음. **baseline-on-migrate는 실제 스키마 일치를 검사하지 않는다**는 걸 실증 — 사용자 선택으로 이 볼륨은 삭제
+- **① 빈 DB + V1**: 볼륨 삭제 후 재기동 → V1 마이그레이션 정상 적용, Hibernate `validate` 통과, 시드 계정(admin/user1) 확인, 로그인 화면 200 확인
+- 개념: `study/study_flyway-schema-migration.md` §6-1·§8(갱신), 과정: `process/process_flyway-baseline-setup.md` §5(신규)
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -597,9 +605,9 @@ src/main/java/demo/order_hub_system/
 - [x] ~~결제 승인 시뮬레이션 + 멱등성~~ — 11단계에서 구현 완료 (`payment` 도메인, DB unique 제약 + REQUIRES_NEW, 테스트 9건)
 - [ ] 결제 멱등성 후속 허점(`study/study_payment-and-order-completion-atomicity.md` 6장): ① ~~키를 사용자·주문에 묶고 권한 검사를 early return 앞으로 이동~~ — 19단계에서 해결(동시 재조회 경로의 불일치 분기는 미테스트) ② `REQUIRES_NEW`가 요청당 커넥션 2개를 잡음(풀 크기만큼 동시 요청 시 교착 가능, 부하 테스트로 확인 필요) ③ `DataIntegrityViolationException` catch가 넓음 + 키 길이/형식 검증 없음 ④ 안쪽 트랜잭션에서 주문 상태를 재검사하지 않아 취소와 경합 가능 ⑤ 이미 생긴 "결제 있음 + 주문 PENDING" 데이터가 있다면 복구 안 됨
 - [ ] 결제 승인은 **항상 성공**하도록 단순화했다. 승인 실패/재시도/외부 PG 장애 재현(로드맵 6번)은 아직 구현 전 — 이걸 하려면 `Payment`에 상태(enum)를 다시 도입해야 한다
-- [x] ~~Flyway 기반 스키마 관리~~ — 22단계에서 도입(H2 검증). **MySQL 실검증은 남음**
-- [ ] **Flyway MySQL 실검증(사용자 PC)**: ① 빈 DB(`docker compose down -v` 후 `up --build`)에서 V1 실행 ② 기존 `orderdb`(`./gradlew bootRun`)에서 baseline 적용 + `validate` 통과. `Schema validation` 오류가 나면 V1과 기존 DB의 차이이므로 오류 내용을 공유할 것
-- [ ] Flyway 후속: 연습용 V2 마이그레이션, 이미 적용된 V1 수정 시 체크섬 오류 관찰, Testcontainers MySQL 테스트(C안), enum을 `ENUM` 대신 VARCHAR로 바꿀지 판단
+- [x] ~~Flyway 기반 스키마 관리~~ — 22단계에서 도입(H2 검증)
+- [x] ~~Flyway MySQL 실검증(사용자 PC)~~ — 23단계에서 완료. 빈 DB는 V1이 정상 실행됐고, 오래된 기존 DB는 baseline이 "성공"으로 찍혀도 Hibernate `validate`가 실제 불일치(`missing table [payments]`)를 잡아냄을 확인(`study/study_flyway-schema-migration.md` §6-1)
+- [ ] Flyway 후속: 연습용 V2 마이그레이션, 이미 적용된 V1 수정 시 체크섬 오류 관찰, Testcontainers MySQL 테스트(C안), enum을 `ENUM` 대신 VARCHAR로 바꿀지 판단, "baseline 전 스키마 비교 체크리스트" 필요 여부 검토
 - [ ] 다음 학습 과제를 선택한다. 권장 후보는 **주문 상태 머신(허용 전이 명시)**, 또는 관측성(Actuator·Prometheus·Grafana)이다.
 - [ ] 학습 방식(10단계)에 따라 과제마다 **실패 시나리오 체크리스트와 가설**을 먼저 작성하고, 관측성은 다음 과제 이후 도입해 낙관적 락 충돌률 측정과 연결한다.
 - [ ] 재고 예약 과제를 선택하면 예약 만료와 주문 취소가 동시에 실행되는 경쟁 조건, 여러 서버에서 스케줄러가 중복 실행되는 문제까지 단계적으로 검증한다.

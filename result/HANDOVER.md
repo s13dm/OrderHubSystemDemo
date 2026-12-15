@@ -53,7 +53,7 @@ docker compose up --build        # 종료: docker compose down (-v 붙이면 DB 
 ```
 
 - 초기 계정 (`DataInitializer`): `admin / admin123` (ADMIN), `user1 / user123` (USER)
-- ⚠️ `ddl-auto: create` → 앱을 재기동하면 DB가 초기화됨
+- `ddl-auto: validate` + Flyway(`db/migration/V*.sql`) — 스키마는 마이그레이션이 만들고 Hibernate는 검사만 한다. 재기동해도 데이터 유지 (22단계). `application.yaml`과 `docker-compose.yml` 두 곳 모두 같은 값으로 맞출 것. 스키마를 바꾸려면 엔티티 수정 + **새 `V{n}__*.sql` 추가** (적용된 파일은 수정 금지)
 
 ---
 
@@ -558,6 +558,22 @@ src/main/java/demo/order_hub_system/
 - 10장을 `AGENTS.md` 요약에서 현행 `CLAUDE.md` 요약으로 교체(브랜치 `작업-내용-날짜`, 주석은 브랜치명+이유만, 파일명은 영어 슬러그·날짜 없음). 목차 링크도 함께 수정
 - 로컬 브랜치 정리 항목 확인: 클라우드 클론에는 대상 로컬 브랜치가 없어 삭제할 것이 없었음. `claude/fix-ddl-auto-create`(= 옛 `externalize-db-credentials` 작업)는 PR 없이 `main` 미반영임을 확인
 - 원격 브랜치는 삭제하지 않음(사용자 판단)
+
+**21단계 — 2026-12-15 `ddl-auto: create` → `update` 반영 (브랜치 `claude/admiring-maxwell-55xkre`) — 22단계에서 `validate`+Flyway로 대체됨**
+
+- 2026-10-05에 `claude/fix-ddl-auto-create`에서 만들어 두고 PR 없이 방치됐던 수정을 `main` 기준으로 가져옴(`b5e32c4` cherry-pick + 학습/작업 문서 2건). `application.yaml`과 `docker-compose.yml` 모두 `update`
+- 회귀 테스트 `DdlAutoConfigTest`(3건): 통과 확인 후, 값을 `create`로 되돌리면 2건 실패(변이 확인)함을 이 세션에서 재확인
+- `update`는 컬럼 삭제/이름 변경을 반영하지 않는 임시방편 — 장기 과제는 `validate` + Flyway (9장)
+- 로컬 MySQL 별도 스키마 실검증은 10월 작업에서 수행한 결과를 그대로 인용(이 세션에선 재실행 안 함). 문서: `study/study_ddl-auto-schema-management.md`, `process/process_ddl-auto-verify-with-separate-schema.md`
+
+**22단계 — 2026-12-15 Flyway 도입 (브랜치 `claude/admiring-maxwell-55xkre`)**
+
+- **왜**: `ddl-auto: update`는 컬럼 삭제/이름 변경을 반영하지 못하고 변경 이력이 없으며, 엔티티를 고치면 운영 DB가 기동 시 조용히 바뀐다. 스키마 변경도 코드처럼 리뷰·이력·재현이 가능해야 한다
+- **구조**: `db/migration/V1__create_initial_schema.sql`(Hibernate가 생성한 DDL을 추출해 기준으로 삼음, enum은 네이티브 `ENUM`) + 운영 `ddl-auto: validate` + `baseline-on-migrate: true`/`baseline-version: 1`(기존 DB는 V1을 적용된 것으로 간주). 의존성은 `spring-boot-starter-flyway`, `flyway-mysql`
+- **테스트 DB 전략 B안**: 테스트(H2, MySQL 모드)도 `create-drop` 대신 Flyway + `validate` → 매 테스트 실행이 V1과 엔티티 일치를 검증
+- **TDD/검증**: Red(`missing table`) → V1 → 통과. 변이 확인(V1에서 `locked_until` 제거 → `missing column` 실패 후 원복). `FlywayConfigTest`(3), `FlywayMigrationTest`(2) 추가, 전체 152건 통과(클래스 순서 고정 실행도 통과)
+- **⚠️ 미검증**: 실제 MySQL에서 V1 실행, 기존 `orderdb` baseline + `validate` 통과 여부(이 환경엔 MySQL/Docker 없음). 사용자 PC에서 확인 필요 — 9장 참고
+- 개념: `study/study_flyway-schema-migration.md`, 과정: `process/process_flyway-baseline-setup.md`
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -566,11 +582,10 @@ src/main/java/demo/order_hub_system/
 - [x] ~~PR #25~#28 머지~~ (모두 완료)
 - [x] ~~PR #55 머지~~ (2026-11-08 완료, `main` 머지 커밋 `035a6b2`). 다만 같은 날 늦게 push한 핸드오버 커밋은 머지 시점에 PR에 들어가지 못해 이 PR(`claude/handover-update-5`)로 따로 반영했다 — **머지 전에 push 반영 여부를 확인할 것**
 - [x] ~~머지 후 로컬 브랜치 정리: `claude/order-status-transition-guard`, `claude/handover-update-5`~~ — 2026-12-15 확인: 클라우드 세션 클론에는 해당 로컬 브랜치가 없음(로컬 PC에서만 `git branch -d` 필요). 원격 브랜치는 PR #55 머지 완료 상태이나 삭제는 사용자 판단으로 남김
-- [ ] `claude/externalize-db-credentials`는 원격에 없고, 해당 작업(`ff0d508`)은 `origin/claude/fix-ddl-auto-create`에 있다. 2026-12-15 확인: 이 브랜치는 **PR이 없고 `main`에 미반영**(분기점이 PR #49) — 아래 `ddl-auto` 과제로 처리
+- [x] ~~`ddl-auto: create`로 재기동 시 데이터 초기화~~ — 21단계에서 `main` 반영(PR 머지 후 완료). 단 `update`는 임시방편이라 장기 과제는 `validate` + Flyway (`study/study_ddl-auto-schema-management.md`)
 
 **코드 관련**
 - [ ] 로그인 잠금 후속: IP 기준 제한 없음(한 IP가 여러 아이디를 순회하는 공격은 못 막음), 한도·시간이 코드 상수(`LoginAttemptService`), **관리자 수동 잠금 해제 없음 — `admin` 계정도 15분 잠길 수 있음**, 잠금/해제 이력 미기록 (`study/study_login-lockout-and-spring-security-provider.md` 9장)
-- [ ] `ddl-auto` 수정(`b5e32c4`, create→update)이 `origin/claude/fix-ddl-auto-create` 브랜치에만 있고 `main`에는 미반영 — `main`의 `application.yaml`은 `create`(주석만 update로 적혀 있음)라 재기동하면 DB가 초기화된다(새 `users` 컬럼은 자동 생성되지만 잠금 상태도 같이 사라짐)
 - [ ] 비밀번호: 기존 사용자의 약한 비밀번호(시드 `user123` 7자 등)는 그대로다 — 강제 변경/재설정 흐름 없음. 로그인 시 `matches()`가 72바이트 초과 입력을 잘라 비교하는 BCrypt 특성은 미조치. 비밀번호 변경 기능이 생기면 같은 규칙(`@MaxUtf8Bytes`, 최소 8자) 재사용 (`study/study_password-policy-and-bcrypt-72-byte-limit.md` 7장)
 - [x] ~~기존 실패 테스트 `DashboardApiControllerTest`(관리자 통계 간헐 실패)~~ — 17단계에서 해결 (원인: `PaymentIdempotencyConcurrencyTest`가 커밋한 주문을 정리하지 않음. `study/study_flaky-test-shared-db-leak-and-class-order.md`)
 - [ ] "DB 전체 개수"를 단언하는 다른 테스트가 있는지 점검 (현재는 대시보드 관리자 테스트만 확인). `@Transactional` 없이 커밋하는 새 테스트는 정리 + 개수 확인 패턴을 따를 것
@@ -582,7 +597,10 @@ src/main/java/demo/order_hub_system/
 - [x] ~~결제 승인 시뮬레이션 + 멱등성~~ — 11단계에서 구현 완료 (`payment` 도메인, DB unique 제약 + REQUIRES_NEW, 테스트 9건)
 - [ ] 결제 멱등성 후속 허점(`study/study_payment-and-order-completion-atomicity.md` 6장): ① ~~키를 사용자·주문에 묶고 권한 검사를 early return 앞으로 이동~~ — 19단계에서 해결(동시 재조회 경로의 불일치 분기는 미테스트) ② `REQUIRES_NEW`가 요청당 커넥션 2개를 잡음(풀 크기만큼 동시 요청 시 교착 가능, 부하 테스트로 확인 필요) ③ `DataIntegrityViolationException` catch가 넓음 + 키 길이/형식 검증 없음 ④ 안쪽 트랜잭션에서 주문 상태를 재검사하지 않아 취소와 경합 가능 ⑤ 이미 생긴 "결제 있음 + 주문 PENDING" 데이터가 있다면 복구 안 됨
 - [ ] 결제 승인은 **항상 성공**하도록 단순화했다. 승인 실패/재시도/외부 PG 장애 재현(로드맵 6번)은 아직 구현 전 — 이걸 하려면 `Payment`에 상태(enum)를 다시 도입해야 한다
-- [ ] 다음 학습 과제를 선택한다. 권장 후보는 **Flyway 기반 스키마 관리**, **주문 상태 머신(허용 전이 명시)**, 또는 관측성(Actuator·Prometheus·Grafana)이다.
+- [x] ~~Flyway 기반 스키마 관리~~ — 22단계에서 도입(H2 검증). **MySQL 실검증은 남음**
+- [ ] **Flyway MySQL 실검증(사용자 PC)**: ① 빈 DB(`docker compose down -v` 후 `up --build`)에서 V1 실행 ② 기존 `orderdb`(`./gradlew bootRun`)에서 baseline 적용 + `validate` 통과. `Schema validation` 오류가 나면 V1과 기존 DB의 차이이므로 오류 내용을 공유할 것
+- [ ] Flyway 후속: 연습용 V2 마이그레이션, 이미 적용된 V1 수정 시 체크섬 오류 관찰, Testcontainers MySQL 테스트(C안), enum을 `ENUM` 대신 VARCHAR로 바꿀지 판단
+- [ ] 다음 학습 과제를 선택한다. 권장 후보는 **주문 상태 머신(허용 전이 명시)**, 또는 관측성(Actuator·Prometheus·Grafana)이다.
 - [ ] 학습 방식(10단계)에 따라 과제마다 **실패 시나리오 체크리스트와 가설**을 먼저 작성하고, 관측성은 다음 과제 이후 도입해 낙관적 락 충돌률 측정과 연결한다.
 - [ ] 재고 예약 과제를 선택하면 예약 만료와 주문 취소가 동시에 실행되는 경쟁 조건, 여러 서버에서 스케줄러가 중복 실행되는 문제까지 단계적으로 검증한다.
 - [ ] Outbox 과제를 선택하면 DB 커밋과 이벤트 발행의 불일치, At-least-once 전달, 소비자 중복 처리와 재시도/DLQ를 학습 대상으로 삼는다.

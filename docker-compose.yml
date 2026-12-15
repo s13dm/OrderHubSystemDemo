@@ -47,7 +47,11 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/orderdb?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: 1234
-      SPRING_JPA_HIBERNATE_DDL_AUTO: create
+      # create면 컨테이너가 (재)시작될 때마다 테이블을 DROP 후 재생성해서, mysql_data 볼륨에 데이터를 보존해
+      # 두어도 앱이 뜨는 순간 초기화된다. application.yaml과 같은 값(update)으로 맞춘다.
+      # (참고: study/study_ddl-auto-schema-management.md)
+      # flyway-schema-migration-20261215: update → validate (스키마는 Flyway가 관리, application.yaml과 같은 값)
+      SPRING_JPA_HIBERNATE_DDL_AUTO: validate
     restart: on-failure   # 혹시 DB 연결 타이밍 문제로 한 번 실패해도 자동 재시도
 
 volumes:

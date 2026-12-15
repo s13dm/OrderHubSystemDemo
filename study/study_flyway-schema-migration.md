@@ -1,0 +1,102 @@
+# 📕 Study — Flyway: DB 스키마를 코드처럼 버전 관리하기
+
+> **Flyway는 DB 구조 변경을 번호 붙은 SQL 파일로 관리하고, 앱이 뜰 때 아직 실행하지 않은 파일만 순서대로 실행하는 도구다.**
+> `ddl-auto`가 "엔티티를 보고 DB를 알아서 맞추는" 방식이라면, Flyway는 "사람이 쓴 변경 이력을 그대로 재생하는" 방식이다.
+
+---
+
+## 📑 목차
+
+1. [배경 — 왜 도입했나](#1-배경--왜-도입했나)
+2. [ddl-auto의 한계](#2-ddl-auto의-한계)
+3. [Flyway가 일하는 방식](#3-flyway가-일하는-방식)
+4. [이 프로젝트의 적용 구조](#4-이-프로젝트의-적용-구조)
+5. [테스트 DB 전략 — 왜 B안인가](#5-테스트-db-전략--왜-b안인가)
+6. [테스트로 검증하기](#6-테스트로-검증하기)
+7. [수정 전/후 비교](#7-수정-전후-비교)
+8. [아직 검증하지 못한 것](#8-아직-검증하지-못한-것)
+9. [✅ 이해도 점검 체크리스트](#9--이해도-점검-체크리스트)
+
+---
+
+## 1. 배경 — 왜 도입했나
+
+앞선 작업(`study/study_ddl-auto-schema-management.md`)에서 `create → update`로 "재기동하면 데이터가 사라지는" 문제를 막았지만, 그 문서에서도 `update`는 **임시방편**이라고 적었다. 이 문서는 그 장기 과제를 푼다.
+
+## 2. ddl-auto의 한계
+
+| 문제 | 설명 |
+|---|---|
+| 삭제/이름 변경 미반영 | `update`는 컬럼을 **추가**만 한다. 엔티티에서 필드를 지워도 DB 컬럼은 남는다. |
+| 이력이 없다 | 언제, 누가, 왜 스키마를 바꿨는지 알 수 없다. |
+| 환경마다 달라진다 | 개발 DB와 운영 DB가 서로 다른 구조가 되어도 눈치채기 어렵다. |
+| 의도하지 않은 변경 | 엔티티를 고치면 운영 DB 구조가 앱 기동 시점에 자동으로 바뀐다. 리뷰할 대상이 없다. |
+| 데이터 변환 불가 | "컬럼을 둘로 쪼개고 기존 값을 옮긴다" 같은 작업은 `ddl-auto`로는 불가능하다. |
+
+핵심: **스키마 변경은 코드 변경처럼 리뷰·이력·재현이 가능해야 한다.**
+
+## 3. Flyway가 일하는 방식
+
+```
+src/main/resources/db/migration/
+└── V1__create_initial_schema.sql      V{버전}__{설명}.sql
+```
+
+1. 앱이 시작되면 DB의 `flyway_schema_history` 테이블을 읽어 "어디까지 적용했는지" 확인한다.
+2. 적용 안 된 `V*.sql`을 버전 순서대로 실행하고 이력에 기록한다(파일의 **체크섬**도 함께).
+3. 이미 적용한 파일의 내용이 바뀌어 있으면 체크섬이 달라 **시작을 거부**한다. → 과거 이력을 몰래 고칠 수 없다.
+4. 스키마를 바꾸고 싶으면 `V2__...sql`을 **새로** 추가한다.
+
+그 뒤 Hibernate는 `ddl-auto: validate`로 "엔티티와 DB가 일치하는지" 검사만 한다. 불일치면 앱이 뜨지 않는다.
+
+> 역할 분담: **Flyway가 스키마를 만들고, Hibernate는 감시만 한다.**
+
+## 4. 이 프로젝트의 적용 구조
+
+- 의존성: `spring-boot-starter-flyway`, `flyway-mysql` (Spring Boot 4.x에서는 Flyway가 별도 starter로 분리됨. Flyway 12.4.0)
+- `V1__create_initial_schema.sql`: Hibernate가 생성하던 5개 테이블을 SQL로 고정. **Hibernate가 실제로 생성한 DDL을 뽑아**(`jakarta.persistence.schema-generation.scripts.*`) 기준으로 삼았다. 손으로 추측해 쓰면 컬럼명·타입이 틀리기 쉽다.
+- 운영 설정: `ddl-auto: validate`, `flyway.baseline-on-migrate: true`, `baseline-version: 1`
+- **baseline**: 이미 Hibernate가 테이블을 만들어 둔 기존 DB는 `flyway_schema_history`가 없다. `baseline-on-migrate`가 "V1까지는 이미 적용된 것"으로 기록하고 V2부터 실행하게 한다. 빈 DB(도커 최초 실행)는 V1이 정상 실행된다.
+- enum 컬럼은 Hibernate가 만드는 네이티브 `ENUM`에 맞췄다(기존 DB도 이미 ENUM이라 baseline 후 구조가 같다). 대가: 새 상태값을 추가하려면 `ALTER` 마이그레이션이 필요하다.
+
+## 5. 테스트 DB 전략 — 왜 B안인가
+
+| 안 | 방식 | 평가 |
+|---|---|---|
+| A | H2 + `create-drop`, 테스트에서 Flyway 끔 | 스크립트가 틀려도 테스트 통과 → **마이그레이션이 검증되지 않음** |
+| **B (채택)** | H2(MySQL 모드) + Flyway + `validate` | 매 테스트 실행이 V1 실행 + 엔티티 대조. 빠르고 Docker 불필요 |
+| C | Testcontainers MySQL | 가장 정확하지만 Docker 필요, 느림 |
+
+B의 대가: SQL을 H2에서도 돌 문법으로 써야 한다(`ENGINE=`, `CHARSET` 등 MySQL 전용 구문 제외).
+
+## 6. 테스트로 검증하기
+
+- `FlywayMigrationTest`: `flyway_schema_history`에 V1이 success로 기록, 엔티티 테이블 5개 존재
+- `FlywayConfigTest`: 운영 설정이 `validate` + baseline(on-migrate, version 1)이고 docker-compose도 `validate`
+- **Red**: Flyway + `validate`로 바꾸고 V1이 없을 때 → `Schema validation: missing table [order_status_history]`
+- **변이 확인**: V1에서 `locked_until` 컬럼을 지우면 → `Schema validation: missing column [locked_until]`로 컨텍스트 로딩 실패(전 테스트 실패) → 원복
+
+## 7. 수정 전/후 비교
+
+| | 수정 전 | 수정 후 |
+|---|---|---|
+| 스키마 생성 주체 | Hibernate (`update`) | Flyway (`V*.sql`) |
+| Hibernate 역할 | DB를 엔티티에 맞게 수정 | 엔티티와 DB 일치 검사만 |
+| 스키마 변경 이력 | 없음 | `flyway_schema_history` + Git의 SQL 파일 |
+| 테스트의 스키마 | Hibernate가 생성 (스크립트 무검증) | V1 실행 + validate (스크립트 검증) |
+| 엔티티만 고치고 스크립트를 빼먹으면 | 운영에서 조용히 ALTER | 앱/테스트가 시작 단계에서 실패 |
+
+## 8. 아직 검증하지 못한 것
+
+- **실제 MySQL에서 V1이 실행되는지**: 이 세션에는 MySQL/Docker가 없어 H2(MySQL 모드)에서만 확인했다.
+- **기존 `orderdb`에 baseline이 정상 적용되고 `validate`를 통과하는지**: `update`로 몇 번 고쳐진 DB라 V1과 구조가 다를 수 있다. 첫 기동에서 `Schema validation` 오류가 나면 그 차이가 곧 발견 사항이다.
+- Hibernate의 `validate`는 컬럼 이름·타입은 보지만 **인덱스/제약 이름은 보지 않는다**.
+- **H2의 `ENUM` 처리와 MySQL의 `ENUM` 검증이 같은지**는 실제 MySQL에서 확인이 필요하다.
+
+## 9. ✅ 이해도 점검 체크리스트
+
+- [ ] `update`가 컬럼 삭제를 반영하지 못하는 이유를 설명할 수 있다
+- [ ] Flyway가 이미 적용한 파일의 수정을 막는 방법(체크섬)을 설명할 수 있다
+- [ ] `validate`와 Flyway의 역할 분담을 설명할 수 있다
+- [ ] 기존 DB에 `baseline-on-migrate`가 필요한 이유를 설명할 수 있다
+- [ ] 테스트 DB를 A안이 아닌 B안으로 한 이유를 설명할 수 있다

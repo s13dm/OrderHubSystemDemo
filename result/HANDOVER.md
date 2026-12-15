@@ -53,7 +53,7 @@ docker compose up --build        # 종료: docker compose down (-v 붙이면 DB 
 ```
 
 - 초기 계정 (`DataInitializer`): `admin / admin123` (ADMIN), `user1 / user123` (USER)
-- ⚠️ `ddl-auto: create` → 앱을 재기동하면 DB가 초기화됨
+- `ddl-auto: update` → 재기동해도 데이터가 유지됨 (2026-12-15 `main` 반영, 원래 2026-10-05 `create`에서 변경). `application.yaml`과 `docker-compose.yml` 두 곳 모두 — 한쪽만 바꾸면 도커에서만 초기화되므로 함께 맞출 것
 
 ---
 
@@ -558,6 +558,13 @@ src/main/java/demo/order_hub_system/
 - 10장을 `AGENTS.md` 요약에서 현행 `CLAUDE.md` 요약으로 교체(브랜치 `작업-내용-날짜`, 주석은 브랜치명+이유만, 파일명은 영어 슬러그·날짜 없음). 목차 링크도 함께 수정
 - 로컬 브랜치 정리 항목 확인: 클라우드 클론에는 대상 로컬 브랜치가 없어 삭제할 것이 없었음. `claude/fix-ddl-auto-create`(= 옛 `externalize-db-credentials` 작업)는 PR 없이 `main` 미반영임을 확인
 - 원격 브랜치는 삭제하지 않음(사용자 판단)
+
+**21단계 — 2026-12-15 `ddl-auto: create` → `update` 반영 (브랜치 `claude/admiring-maxwell-55xkre`)**
+
+- 2026-10-05에 `claude/fix-ddl-auto-create`에서 만들어 두고 PR 없이 방치됐던 수정을 `main` 기준으로 가져옴(`b5e32c4` cherry-pick + 학습/작업 문서 2건). `application.yaml`과 `docker-compose.yml` 모두 `update`
+- 회귀 테스트 `DdlAutoConfigTest`(3건): 통과 확인 후, 값을 `create`로 되돌리면 2건 실패(변이 확인)함을 이 세션에서 재확인
+- `update`는 컬럼 삭제/이름 변경을 반영하지 않는 임시방편 — 장기 과제는 `validate` + Flyway (9장)
+- 로컬 MySQL 별도 스키마 실검증은 10월 작업에서 수행한 결과를 그대로 인용(이 세션에선 재실행 안 함). 문서: `study/study_ddl-auto-schema-management.md`, `process/process_ddl-auto-verify-with-separate-schema.md`
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -566,11 +573,10 @@ src/main/java/demo/order_hub_system/
 - [x] ~~PR #25~#28 머지~~ (모두 완료)
 - [x] ~~PR #55 머지~~ (2026-11-08 완료, `main` 머지 커밋 `035a6b2`). 다만 같은 날 늦게 push한 핸드오버 커밋은 머지 시점에 PR에 들어가지 못해 이 PR(`claude/handover-update-5`)로 따로 반영했다 — **머지 전에 push 반영 여부를 확인할 것**
 - [x] ~~머지 후 로컬 브랜치 정리: `claude/order-status-transition-guard`, `claude/handover-update-5`~~ — 2026-12-15 확인: 클라우드 세션 클론에는 해당 로컬 브랜치가 없음(로컬 PC에서만 `git branch -d` 필요). 원격 브랜치는 PR #55 머지 완료 상태이나 삭제는 사용자 판단으로 남김
-- [ ] `claude/externalize-db-credentials`는 원격에 없고, 해당 작업(`ff0d508`)은 `origin/claude/fix-ddl-auto-create`에 있다. 2026-12-15 확인: 이 브랜치는 **PR이 없고 `main`에 미반영**(분기점이 PR #49) — 아래 `ddl-auto` 과제로 처리
+- [x] ~~`ddl-auto: create`로 재기동 시 데이터 초기화~~ — 21단계에서 `main` 반영(PR 머지 후 완료). 단 `update`는 임시방편이라 장기 과제는 `validate` + Flyway (`study/study_ddl-auto-schema-management.md`)
 
 **코드 관련**
 - [ ] 로그인 잠금 후속: IP 기준 제한 없음(한 IP가 여러 아이디를 순회하는 공격은 못 막음), 한도·시간이 코드 상수(`LoginAttemptService`), **관리자 수동 잠금 해제 없음 — `admin` 계정도 15분 잠길 수 있음**, 잠금/해제 이력 미기록 (`study/study_login-lockout-and-spring-security-provider.md` 9장)
-- [ ] `ddl-auto` 수정(`b5e32c4`, create→update)이 `origin/claude/fix-ddl-auto-create` 브랜치에만 있고 `main`에는 미반영 — `main`의 `application.yaml`은 `create`(주석만 update로 적혀 있음)라 재기동하면 DB가 초기화된다(새 `users` 컬럼은 자동 생성되지만 잠금 상태도 같이 사라짐)
 - [ ] 비밀번호: 기존 사용자의 약한 비밀번호(시드 `user123` 7자 등)는 그대로다 — 강제 변경/재설정 흐름 없음. 로그인 시 `matches()`가 72바이트 초과 입력을 잘라 비교하는 BCrypt 특성은 미조치. 비밀번호 변경 기능이 생기면 같은 규칙(`@MaxUtf8Bytes`, 최소 8자) 재사용 (`study/study_password-policy-and-bcrypt-72-byte-limit.md` 7장)
 - [x] ~~기존 실패 테스트 `DashboardApiControllerTest`(관리자 통계 간헐 실패)~~ — 17단계에서 해결 (원인: `PaymentIdempotencyConcurrencyTest`가 커밋한 주문을 정리하지 않음. `study/study_flaky-test-shared-db-leak-and-class-order.md`)
 - [ ] "DB 전체 개수"를 단언하는 다른 테스트가 있는지 점검 (현재는 대시보드 관리자 테스트만 확인). `@Transactional` 없이 커밋하는 새 테스트는 정리 + 개수 확인 패턴을 따를 것

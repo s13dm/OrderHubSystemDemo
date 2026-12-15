@@ -1,6 +1,9 @@
 # 테스트 전용 설정 - src/test/resources는 클래스패스 우선순위가 src/main/resources보다 높아서
 # 테스트 실행 시 이 파일이 main의 application.yaml을 완전히 대체함 (MySQL 대신 H2 사용)
 spring:
+  flyway:
+    # flyway-schema-migration-20261215: 테스트도 운영과 같은 마이그레이션 스크립트를 실행해 스크립트 자체를 검증
+    enabled: true
   datasource:
     url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;MODE=MySQL
     driver-class-name: org.h2.Driver
@@ -8,7 +11,9 @@ spring:
     password:
   jpa:
     hibernate:
-      ddl-auto: create-drop   # 테스트 시작 시 스키마 생성, 끝나면 삭제
+      # flyway-schema-migration-20261215: 스키마는 Flyway(V1__...)가 만들고 Hibernate는 엔티티와 일치하는지 검사만 함
+      # (예전: create-drop — 이러면 마이그레이션 스크립트가 틀려도 테스트가 통과해버림)
+      ddl-auto: validate
     show-sql: false
     properties:
       hibernate:

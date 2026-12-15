@@ -14,6 +14,11 @@ spring:
     username: root
     password: 1234
     driver-class-name: com.mysql.cj.jdbc.Driver
+  flyway:
+    # flyway-schema-migration-20261215: 이미 Hibernate가 테이블을 만들어 둔 기존 DB(orderdb)는 flyway 이력 테이블이 없다.
+    #   baseline-on-migrate로 "V1까지는 이미 적용된 상태"로 기록하고 V2부터 실행한다. 빈 DB면 V1부터 정상 실행된다.
+    baseline-on-migrate: true
+    baseline-version: 1
   jpa:
     hibernate:
       # [수정] create → update (재기동해도 데이터 보존)
@@ -27,7 +32,10 @@ spring:
       #   장기적으로는 validate + 마이그레이션 도구(Flyway/Liquibase)로 가는 것이 정석이다.
       # 주의: docker-compose.yml의 SPRING_JPA_HIBERNATE_DDL_AUTO가 이 값을 덮어쓰므로 두 곳을 함께 맞춰야 한다.
       # (참고: study/study_ddl-auto-schema-management.md, 회귀 테스트: DdlAutoConfigTest)
-      ddl-auto: update
+      # flyway-schema-migration-20261215: update → validate. 스키마는 이제 Flyway(db/migration/V*.sql)가 만들고,
+      #   Hibernate는 엔티티와 DB가 일치하는지 시작할 때 검사만 한다(불일치면 앱이 뜨지 않음). 데이터는 건드리지 않음.
+      #   (참고: study/study_flyway-schema-migration.md, 회귀 테스트: FlywayConfigTest, FlywayMigrationTest)
+      ddl-auto: validate
     show-sql: true
     properties:
       hibernate:

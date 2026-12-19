@@ -28,5 +28,17 @@
 
 ## 4. 검증하지 못한 것 (남은 일)
 
-- 실제 MySQL에서 V1 실행, 기존 `orderdb` baseline + `validate` 통과 여부 → 사용자 PC에서 `docker compose up --build`(빈 DB) 또는 `./gradlew bootRun`(기존 DB)로 확인 필요. `Schema validation` 오류가 나면 V1과 기존 DB의 차이이므로 그 내용을 알려 주면 된다.
+- ~~실제 MySQL에서 V1 실행, 기존 `orderdb` baseline + `validate` 통과 여부~~ → 5장에서 완료
 - 연습용 `V2` 마이그레이션과 체크섬 불일치(이미 적용된 V1 수정) 관찰은 이번 범위에서 제외.
+
+## 5. 실제 MySQL(Docker) 검증 (2026-12-15)
+
+사용자 PC(Docker 설치됨)에서 `docker compose`로 두 경로를 직접 확인했다.
+
+1. **환경 정리**: `docker ps -a`로 확인해보니 3개월 전에 만든 컨테이너/볼륨(`order_hub_system_mysql_data`)이 그대로 남아 있었음. 포트 8082를 IntelliJ로 띄워둔 로컬 `java` 프로세스(12일째 실행 중)가 선점하고 있어, 사용자 확인 후 종료.
+2. **② 기존 DB에 baseline 적용** (먼저 시도 — 남아있던 볼륨 활용): `docker compose up -d`(볼륨 유지) → Flyway 로그는 `baseline` 성공 + `up to date`로 찍혔지만, 바로 뒤 Hibernate `validate`가 `missing table [payments]`로 기동 실패. `SHOW TABLES`/`DESCRIBE users`로 직접 확인하니 `payments` 테이블과 `users.failed_login_attempts`/`locked_until` 컬럼이 없는, 결제 기능(11단계) 이전의 오래된 스키마였음.
+3. **사용자 결정**: 이 볼륨은 학습용 더미 데이터라 보존할 이유가 없어 **삭제 후 재시작**을 선택.
+4. **① 빈 DB에서 V1 실행**: `docker compose down -v` → `docker compose up -d` → 로그에 `Migrating schema 'orderdb' to version "1 - create initial schema"` → `Successfully applied 1 migration` → 정상 기동. `SHOW TABLES`로 `payments` 포함 5개 테이블 확인, `SELECT username, role FROM users`로 시드 계정(admin/ADMIN, user1/USER) 확인, `GET /auth/login` 200 확인.
+5. 검증 끝난 뒤 `docker compose down`(컨테이너만 정리, 새로 만든 빈 DB 볼륨은 유지 — 사용자 선택).
+
+개념 정리: `study/study_flyway-schema-migration.md` §6-1, §8.

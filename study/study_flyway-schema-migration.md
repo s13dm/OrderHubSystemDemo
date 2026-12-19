@@ -76,6 +76,17 @@ B의 대가: SQL을 H2에서도 돌 문법으로 써야 한다(`ENGINE=`, `CHARS
 - **Red**: Flyway + `validate`로 바꾸고 V1이 없을 때 → `Schema validation: missing table [order_status_history]`
 - **변이 확인**: V1에서 `locked_until` 컬럼을 지우면 → `Schema validation: missing column [locked_until]`로 컨텍스트 로딩 실패(전 테스트 실패) → 원복
 
+### 6-1. 실제 MySQL(Docker)에서 검증 — baseline-on-migrate는 스키마를 검사하지 않는다
+
+H2는 "V1 SQL이 문법적으로 돌고 엔티티와 맞는지"만 보여준다. 실제 `docker compose up`으로 MySQL에 두 가지 상황을 재현했다.
+
+1. **빈 DB** (`docker compose down -v` 후 재기동): `Migrating schema 'orderdb' to version "1 - create initial schema"` → `Successfully applied 1 migration` → Hibernate `validate` 통과 → 정상 기동. 예상대로.
+2. **오래된 기존 DB** (몇 달 전 `ddl-auto: update`로 운영되던, `payments` 테이블과 `users.locked_until` 등 이후에 추가된 컬럼이 없는 볼륨): `baseline-on-migrate`가 적용되자 로그는 `Current version of schema 'orderdb': 1` / `up to date. No migration necessary.`로 **성공**처럼 찍혔다. 그런데 바로 뒤 Hibernate `validate`가 `missing table [payments]`로 기동 자체를 막았다.
+
+**핵심 깨달음**: `baseline-on-migrate`는 "이 DB는 실제로 V1과 일치하는가"를 검사하지 않는다. 그냥 `flyway_schema_history`에 `<< Flyway Baseline >>` 한 줄을 기록하고 "V1까지는 끝난 걸로 치자"고 선언할 뿐이다. 이 DB가 baseline 버전보다 **뒤처져 있어도** Flyway는 그 시점엔 알아채지 못하고, 그 뒤에 오는 Hibernate `validate`(또는 실제 쿼리 실패)가 최종 방어선이 된다. 즉 "Flyway가 baseline에 성공했다"는 "DB가 실제로 V1과 같다"의 증명이 아니다 — baseline을 걸기 전에 사람이 직접 스키마 차이를 확인해야 한다.
+
+이 로컬 DB는 학습용 더미 데이터라 보존 가치가 없어 볼륨을 삭제하고 다시 1번(빈 DB) 경로로 검증했다.
+
 ## 7. 수정 전/후 비교
 
 | | 수정 전 | 수정 후 |
@@ -88,10 +99,10 @@ B의 대가: SQL을 H2에서도 돌 문법으로 써야 한다(`ENGINE=`, `CHARS
 
 ## 8. 아직 검증하지 못한 것
 
-- **실제 MySQL에서 V1이 실행되는지**: 이 세션에는 MySQL/Docker가 없어 H2(MySQL 모드)에서만 확인했다.
-- **기존 `orderdb`에 baseline이 정상 적용되고 `validate`를 통과하는지**: `update`로 몇 번 고쳐진 DB라 V1과 구조가 다를 수 있다. 첫 기동에서 `Schema validation` 오류가 나면 그 차이가 곧 발견 사항이다.
+- ~~실제 MySQL에서 V1이 실행되는지~~ / ~~기존 `orderdb`에 baseline이 정상 적용되고 `validate`를 통과하는지~~ → §6-1에서 Docker MySQL로 두 경로 모두 확인 완료(빈 DB 성공, 오래된 기존 DB는 `validate`가 불일치를 잡아냄)
 - Hibernate의 `validate`는 컬럼 이름·타입은 보지만 **인덱스/제약 이름은 보지 않는다**.
-- **H2의 `ENUM` 처리와 MySQL의 `ENUM` 검증이 같은지**는 실제 MySQL에서 확인이 필요하다.
+- **H2의 `ENUM` 처리와 MySQL의 `ENUM` 검증이 같은지**는 §6-1에서 실제 MySQL로 확인했다(같은 V1 SQL이 양쪽에서 통과) — 다만 "다른 enum 값을 추가했을 때의 차이"까지는 아직 실험하지 않았다.
+- **기존 DB가 baseline 버전과 실제로 일치하는지 사람이 먼저 확인하는 절차**는 아직 없다(§6-1 참고). 다음 마이그레이션 과제 때 "baseline 전 스키마 비교 체크리스트"를 만들지 검토.
 
 ## 9. ✅ 이해도 점검 체크리스트
 
@@ -100,3 +111,4 @@ B의 대가: SQL을 H2에서도 돌 문법으로 써야 한다(`ENGINE=`, `CHARS
 - [ ] `validate`와 Flyway의 역할 분담을 설명할 수 있다
 - [ ] 기존 DB에 `baseline-on-migrate`가 필요한 이유를 설명할 수 있다
 - [ ] 테스트 DB를 A안이 아닌 B안으로 한 이유를 설명할 수 있다
+- [ ] `baseline-on-migrate`가 "성공"해도 실제 스키마 일치를 보장하지 않는 이유, 그리고 최종 방어선이 무엇인지 설명할 수 있다

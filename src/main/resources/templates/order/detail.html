@@ -197,9 +197,13 @@
     </div>
 
     <!-- 관리자: 상태 변경 -->
+    <!-- 브랜치: ui-order-status-select-20261219 — 종료 상태(COMPLETED/CANCELLED)는 selectableStatuses()가
+         자기 자신뿐이라 선택지가 하나뿐인 셀렉트+버튼만 남는데, 눌러도 no-op이라 의미가 없어 혼란을 준다.
+         결제 카드(위 코드의 isTerminal() 분기)와 같은 패턴으로 폼 자체를 숨긴다. -->
     <div class="action-card" sec:authorize="hasRole('ADMIN')">
         <h3>상태 변경 (관리자)</h3>
-        <form th:action="@{/orders/{id}/status(id=${order.id})}" method="post" class="status-form">
+        <form th:if="${!order.status.terminal}"
+              th:action="@{/orders/{id}/status(id=${order.id})}" method="post" class="status-form">
             <select name="status">
                 <option th:each="s : ${statuses}"
                         th:value="${s.name()}"
@@ -208,6 +212,7 @@
             </select>
             <button type="submit" class="btn-primary">상태 변경</button>
         </form>
+        <div class="note-box" th:if="${order.status.terminal}">종료된 주문(완료/취소)은 더 이상 상태를 변경할 수 없습니다.</div>
 
         <hr class="divider">
 

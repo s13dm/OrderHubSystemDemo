@@ -304,7 +304,10 @@ src/main/java/demo/order_hub_system/
 
 - 참고: Spring Boot 4.1.0에서는 `@DataJpaTest`/`@AutoConfigureMockMvc`를 쓸 수 없어서,
   `@SpringBootTest` + `EntityManager` / `MockMvcBuilders.webAppContextSetup().apply(springSecurity())`로 대체함
-- 전체 테스트: 160건 (2026-12-19 기준, 모두 통과)
+- **`AuthControllerLogoutTest`**
+  - 검증 내용: POST 로그아웃 시 세션 종료, `GET /auth/logout` 404(백엔드는 그대로, 화면만 POST form으로 수정), 대시보드가 POST form으로 렌더링되는지 확인
+  - 방식: MockMvc + 실제 Security 체인 + H2
+- 전체 테스트: 163건 (2026-12-19 기준, 모두 통과)
 
 **프론트(`front/`) 테스트** — `front/`가 2026-11-08에 제거되어 더 이상 없다 (`client.test.ts`, `fieldErrors.test.ts` 등 Vitest 테스트 포함). 과거 기록은 8장·`process/process_20260927_9.md` 참고
 
@@ -595,13 +598,14 @@ src/main/java/demo/order_hub_system/
 - ⚠️ PR #66(23단계 = Flyway MySQL 실검증)이 먼저 머지되면 이 파일의 같은 위치가 충돌한다 — 번호는 머지 순서에 맞춰 조정
 - 개념: `study/study_order-status-transition-table-in-enum.md`, 과정: `process/process_order-status-transition-table.md`
 
-**24단계 — 2026-12-19 유실된 문서 2건 복구 (브랜치 `recover-lost-docs-20261219`)**
+**24단계 — 2026-12-19 로그아웃 GET 앵커 버그 수정 반영 + 브랜치 정리 (브랜치 `fix-logout-get-anchor-20261219`)**
 
-- 사용하지 않는 브랜치를 정리하던 중, **PR이 한 번도 만들어지지 않은 채 origin에만 남아 있던** 브랜치 2개에서 main에 없는 문서를 발견해 복구함
-- **`result/hook.md`**(`claude/add-hook-doc` 브랜치) — "머지 전 질의 규칙": 머지는 되돌리기 어려운 작업이므로 항상 먼저 사용자에게 질의하고 명시적 승인 후에만 실행하며, 승인은 그 머지 1건에만 유효하다는 내용. `CLAUDE.md` 3장에 참조를 연결함. 이 브랜치의 `CLAUDE.md` 변경분 자체(코드 주석을 "한국어 상세 주석"으로, 브랜치명을 `claude/<작업>`으로 되돌리는 내용)는 이후 세션에서 이미 바뀐 현재 규칙과 충돌해 **가져오지 않음** — 문서 파일만 선별
-- **`study/study_20261005.md`**(`claude/study-tech-catalog` 브랜치) — 2026-10-05 시점 `main` 기준 동시성/JPA 성능/보안/설계 이슈를 "문제→원인→방어→증명→현재 상태" 틀로 정리한 복습용 스냅샷. 이후 변경 내용은 반영되지 않은 과거 기록 그대로 보존(다른 날짜 기반 study 문서들과 같은 성격)
-- 코드 변경 없음(문서만), 테스트 영향 없음
-- ⚠️ 비슷한 시점에 **PR #68(로그아웃 GET 앵커 버그 수정, 역시 "24단계"로 기록)** 도 열려 있어 이 파일의 같은 위치가 충돌할 수 있다 — 먼저 머지되는 쪽을 24단계로 두고 나머지는 번호를 조정할 것
+- **발견 경위**: 사용하지 않는 로컬/원격 브랜치를 정리하던 중, `claude/payment-approval-idempotency` 브랜치(PR #56, 2026-11-07 merge)에 **PR 머지 이후 추가로 push된 커밋 3개**(`c3ede35`/`a8b371b`/`6208745`)가 main에 한 번도 반영되지 않은 채 origin에 남아 있는 것을 발견했다. 13단계에 기록된 "같은 브랜치에 커밋을 이어서 쌓으면, 먼저 머지되는 순간 이후 커밋이 누락된다"는 함정이 결제 멱등성 PR에서도 똑같이 발생한 사례
+- **유실됐던 버그 수정**: 화면 6곳(`dashboard`, `order/list·create·detail`, `product/list·create`)의 로그아웃이 `<a th:href="@{/auth/logout}">`(GET 앵커)로 남아 있어 클릭 시 404였음 — `SecurityConfig`의 logout 필터는 POST만 매칭하는데 화면이 GET으로 요청해서 생긴 문제. 백엔드를 완화하지 않고 화면을 POST form으로 교체(기존 결제/취소 폼과 동일 패턴, CSRF는 `thymeleaf-extras-springsecurity6`가 자동 주입)
+- **반영 방법**: 코드 수정 커밋(`c3ede35`)과 학습/문서 커밋(`a8b371b`)은 원래 커밋 그대로 새 브랜치에 cherry-pick. 다만 세 번째 커밋(`6208745`, 당시 HANDOVER "12단계" 갱신)은 그 사이 HANDOVER 구조가 완전히 바뀌어 그대로 적용할 수 없어, **이번 24단계 기록으로 새로 작성**함(원본 커밋은 cherry-pick하지 않음)
+- **검증**: cherry-pick 두 건 모두 충돌 없이 적용됨. `AuthControllerLogoutTest`(3건) 단독 통과 확인 후 `./gradlew test` 전체 163건 통과(회귀 없음)
+- **브랜치 정리**: main에 이미 merge된 로컬 브랜치 다수와, 이번에 origin에도 새 PR로 반영한 `claude/payment-approval-idempotency`를 포함해 사용 끝난 브랜치를 로컬/원격에서 정리함 (상세는 본 커밋 이후 작업 기록 참고)
+- 개념 문서는 신규 작성하지 않음 (원본 문서 `study/study_logout-must-be-post-not-get.md`, `process/process_logout-post-form-fix.md`를 그대로 가져옴)
 
 ---
 

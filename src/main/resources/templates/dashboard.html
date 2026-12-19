@@ -38,8 +38,9 @@
             padding: 0.5rem 1rem; background: transparent;
             border: 1px solid #3f3f3f; border-radius: 8px;
             color: #9ca3af; font-size: 0.875rem; cursor: pointer;
-            text-decoration: none; transition: all 0.2s;
+            text-decoration: none; transition: all 0.2s; font-family: inherit;
         }
+        .logout-form { margin: 0; }
         .btn-logout:hover { border-color: #6366f1; color: #6366f1; }
 
         main { max-width: 1200px; margin: 0 auto; padding: 2.5rem 2rem; }
@@ -121,7 +122,18 @@
             <div class="user-avatar" th:text="${#strings.substring(username,0,1).toUpperCase()}">U</div>
             <span class="user-name" th:text="${username}">사용자</span>
         </div>
-        <a th:href="@{/auth/logout}" class="btn-logout">로그아웃</a>
+        <!--
+          로그아웃을 <a href>(GET)으로 만들면 안 되는 이유:
+          Spring Security의 logout 필터는 SecurityConfig에서 .logoutUrl("/auth/logout")으로
+          등록했는데, 기본 동작은 POST 요청만 매칭한다(CSRF 보호 대상인 "상태를 바꾸는 요청"이기 때문).
+          GET으로 보내면 로그아웃 필터를 거치지 않고 그대로 anyRequest().authenticated()로 흘러가
+          대응하는 컨트롤러가 없어 404가 난다 - 그래서 반드시 POST form으로 보내야 한다.
+          CSRF 토큰은 thymeleaf-extras-springsecurity6가 th:action이 있는 form에 자동으로
+          hidden _csrf 필드를 넣어주므로 별도로 작성하지 않는다(다른 th:action form들과 동일).
+        -->
+        <form th:action="@{/auth/logout}" method="post" class="logout-form">
+            <button type="submit" class="btn-logout">로그아웃</button>
+        </form>
     </div>
 </header>
 

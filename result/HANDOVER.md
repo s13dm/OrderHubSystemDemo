@@ -636,6 +636,7 @@ src/main/java/demo/order_hub_system/
 - [x] ~~PR #55 머지~~ (2026-11-08 완료, `main` 머지 커밋 `035a6b2`). 다만 같은 날 늦게 push한 핸드오버 커밋은 머지 시점에 PR에 들어가지 못해 이 PR(`claude/handover-update-5`)로 따로 반영했다 — **머지 전에 push 반영 여부를 확인할 것**
 - [x] ~~머지 후 로컬 브랜치 정리: `claude/order-status-transition-guard`, `claude/handover-update-5`~~ — 2026-12-15 확인: 클라우드 세션 클론에는 해당 로컬 브랜치가 없음(로컬 PC에서만 `git branch -d` 필요). 원격 브랜치는 PR #55 머지 완료 상태이나 삭제는 사용자 판단으로 남김
 - [x] ~~`ddl-auto: create`로 재기동 시 데이터 초기화~~ — 21단계에서 `main` 반영(PR 머지 후 완료). 단 `update`는 임시방편이라 장기 과제는 `validate` + Flyway (`study/study_ddl-auto-schema-management.md`)
+- [x] ~~사용하지 않는 로컬/원격 브랜치 정리~~ — 2026-12-19, 24~26단계와 같은 세션에서 완료. merge된 브랜치 수십 개(로컬 24개 + 원격 46개)를 정리하는 과정에서 **PR 없이 origin에만 남아 있던 브랜치 3개**(`claude/payment-approval-idempotency`, `claude/add-hook-doc`, `claude/study-tech-catalog`)를 발견, 가치 있는 내용만 선별해 PR #68·#69로 복구한 뒤 모두 삭제. 지금은 로컬·원격 모두 `main`만 남은 상태 — 앞으로 작업이 끝난 브랜치는 merge 직후 정리하면 이런 유실을 막을 수 있다
 
 **코드 관련**
 - [ ] 로그인 잠금 후속: IP 기준 제한 없음(한 IP가 여러 아이디를 순회하는 공격은 못 막음), 한도·시간이 코드 상수(`LoginAttemptService`), **관리자 수동 잠금 해제 없음 — `admin` 계정도 15분 잠길 수 있음**, 잠금/해제 이력 미기록 (`study/study_login-lockout-and-spring-security-provider.md` 9장)
@@ -679,7 +680,7 @@ src/main/java/demo/order_hub_system/
 - ~~5단계: 배포 통합 (`front/Dockerfile`, nginx 프록시)~~ — **중단**
 - ~~6단계: 기존 Thymeleaf 컨트롤러/템플릿 제거~~ — **중단 (오히려 Thymeleaf를 계속 쓰기로 함)**
 
-**다음 작업**: 백엔드·인프라 학습 로드맵에서 첫 과제를 사용자와 함께 선택한다. 화면 수정이 필요할 때만 **기존 Thymeleaf 템플릿(`OrderController`, `ProductController` 등 화면용 컨트롤러 + `templates/`)**을 사용하고 React 기능은 확장하지 않는다.
+**다음 작업**: 간단한 UI 손보기(26단계, 종료 상태 select 숨김)는 완료했다. 이제 백엔드·인프라 학습 로드맵에서 첫 과제를 사용자와 함께 선택한다(권장 후보: 관측성). 화면 수정이 필요할 때만 **기존 Thymeleaf 템플릿(`OrderController`, `ProductController` 등 화면용 컨트롤러 + `templates/`)**을 사용하고 React 기능은 확장하지 않는다.
 
 **부하 테스트 후속 실험** — 6장 "미실행 후속 실험" 참고
 

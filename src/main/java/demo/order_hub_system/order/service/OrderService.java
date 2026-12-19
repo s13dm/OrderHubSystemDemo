@@ -195,9 +195,9 @@ public class OrderService {
 
         OrderStatus previousStatus = order.getStatus();
 
-        if (previousStatus != status && isTerminal(previousStatus)) {
-            throw new IllegalStateException("완료 또는 취소된 주문은 상태를 변경할 수 없습니다");
-        }
+        // 전이표(OrderStatus)에 없는 변경이면 거부 — 종료 상태 변경뿐 아니라 PROCESSING → PENDING 같은 되돌리기도 막는다
+        // (브랜치: order-status-state-machine-20261219, 수정 전엔 종료 상태만 검사)
+        validateTransition(previousStatus, status);
 
         // setter 호출만 해도 트랜잭션 종료 시 자동으로 UPDATE 실행 (변경 감지)
         order.setStatus(status);
@@ -238,6 +238,7 @@ public class OrderService {
         }
 
         OrderStatus previousStatus = order.getStatus();
+        validateTransition(previousStatus, OrderStatus.CANCELLED); // 위 개별 메시지 이후, 전이표를 최종 기준으로 한 번 더 확인
         order.setStatus(OrderStatus.CANCELLED); // 변경 감지로 UPDATE 자동 실행
         recordStatusHistory(order, previousStatus, OrderStatus.CANCELLED, user);
 
@@ -268,7 +269,13 @@ public class OrderService {
         if (order.getStatus() == OrderStatus.COMPLETED) {
             return;
         }
+        // 수정 전엔 취소된 주문도 COMPLETED로 바꿀 수 있었다. 안쪽 트랜잭션에서 새로 읽은 주문이
+        // 그 사이 취소됐을 수 있으므로(결제와 취소의 경합) 여기서 전이표로 막는다 (브랜치: order-status-state-machine-20261219)
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new IllegalStateException("이미 취소된 주문입니다");
+        }
         OrderStatus previousStatus = order.getStatus();
+        validateTransition(previousStatus, OrderStatus.COMPLETED);
         order.setStatus(OrderStatus.COMPLETED); // 변경 감지로 UPDATE 자동 실행
         recordStatusHistory(order, previousStatus, OrderStatus.COMPLETED, actor);
     }
@@ -356,11 +363,17 @@ public class OrderService {
     }
 
     /**
-     * 종료 상태 여부 — COMPLETED/CANCELLED는 더 이상 다른 상태로 전이될 수 없는 "끝난" 상태다.
-     * cancel()의 기존 체크(완료 주문 취소 불가, 이미 취소된 주문 재취소 불가)와 updateStatus()의
-     * 새 가드가 같은 개념(종료 상태 보호)을 쓰므로 한 곳에 모아 둔다.
+     * 상태 전이 검사 — 허용 여부는 OrderStatus의 전이표가 결정하고, 여기서는 예외 메시지만 만든다.
+     * 종료 상태에서 나가려는 경우와 "되돌리기"를 메시지로 구분해 관리자가 이유를 알 수 있게 한다.
+     * (브랜치: order-status-state-machine-20261219 — 기존 isTerminal() 헬퍼를 전이표로 일반화)
      */
-    private boolean isTerminal(OrderStatus status) {
-        return status == OrderStatus.COMPLETED || status == OrderStatus.CANCELLED;
+    private void validateTransition(OrderStatus from, OrderStatus to) {
+        if (from.canTransitionTo(to)) {
+            return;
+        }
+        if (from.isTerminal()) {
+            throw new IllegalStateException("완료 또는 취소된 주문은 상태를 변경할 수 없습니다");
+        }
+        throw new IllegalStateException(from.getLabel() + " 상태에서 " + to.getLabel() + " 상태로 변경할 수 없습니다");
     }
 }

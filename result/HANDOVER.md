@@ -4,7 +4,7 @@
 > 지금까지의 기능 구현 · 학습 문서(`study/`) · 작업 기록(`process/`) · 남은 과제를 한 곳에 요약한 문서입니다.
 > 자세한 내용은 각 섹션에 적힌 원본 문서를 참고하세요.
 >
-> 작성일: 2026-09-27 (최종 갱신: 2026-12-15)
+> 작성일: 2026-09-27 (최종 갱신: 2026-12-19)
 
 ---
 
@@ -103,6 +103,8 @@ git 커밋 순서 기준 (오래된 것 → 최신).
   - 관련 문서: `study/study_payment-and-order-completion-atomicity.md`
 - **21. 멱등성 키를 주문·접근 권한에 묶음 — 접근 검사를 키 조회보다 먼저, 키는 처음 쓴 주문에만 유효**
   - 관련 문서: `study/study_idempotency-key-binding-to-order-and-access-check.md`
+- **22. 주문 상태 머신 — `OrderStatus` 허용 전이표 하나로 updateStatus/cancel/결제 완료 3경로 통일, 화면 500·select 개선**
+  - 관련 문서: `study/study_order-status-transition-table-in-enum.md`, `process/process_order-status-transition-table.md`
 
 ---
 
@@ -292,9 +294,17 @@ src/main/java/demo/order_hub_system/
   - 검증 내용: 결제 승인 성공/이미 결제됨(409성)/타인 주문(403성) 3분기에서 500/403 대신 리다이렉트+Flash 메시지
   - 방식: MockMvc + `@MockitoBean PaymentService`
 
+- **`OrderStatusTransitionTest`**
+  - 검증 내용: 4×4=16개 전이 조합이 허용 전이표와 정확히 일치, 종료 상태, 화면 select 목록
+  - 방식: 순수 단위 테스트
+- **`OrderStatusChangeErrorHandlingTest`**
+  - 검증 내용: 화면 상태 변경에서 전이표 위반 시 500 대신 리다이렉트 + `errorMsg` Flash
+  - 방식: MockMvc + `@MockitoBean OrderService`
+- (`OrderServiceTest`에 되돌리기 거부 / 정상 전이+이력 / 취소 주문 결제 완료 거부 3건 추가)
+
 - 참고: Spring Boot 4.1.0에서는 `@DataJpaTest`/`@AutoConfigureMockMvc`를 쓸 수 없어서,
   `@SpringBootTest` + `EntityManager` / `MockMvcBuilders.webAppContextSetup().apply(springSecurity())`로 대체함
-- 전체 테스트: 144건 (2026-11-09 기준, 모두 통과. 간헐 실패하던 `DashboardApiControllerTest`는 17단계에서 해결)
+- 전체 테스트: 160건 (2026-12-19 기준, 모두 통과)
 
 **프론트(`front/`) 테스트** — `front/`가 2026-11-08에 제거되어 더 이상 없다 (`client.test.ts`, `fieldErrors.test.ts` 등 Vitest 테스트 포함). 과거 기록은 8장·`process/process_20260927_9.md` 참고
 
@@ -575,13 +585,15 @@ src/main/java/demo/order_hub_system/
 - **⚠️ 미검증**: 실제 MySQL에서 V1 실행, 기존 `orderdb` baseline + `validate` 통과 여부(이 환경엔 MySQL/Docker 없음). 사용자 PC에서 확인 필요 — 9장 참고
 - 개념: `study/study_flyway-schema-migration.md`, 과정: `process/process_flyway-baseline-setup.md`
 
-**23단계 — 2026-12-15 Flyway MySQL 실검증 (브랜치 `verify-flyway-mysql-20261215`, 코드 변경 없음, 문서만)**
+**23단계 — 2026-12-19 주문 상태 머신: 허용 전이표 (브랜치 `order-status-state-machine-20261219`)**
 
-- 22단계에서 미뤄뒀던 "실제 MySQL에서 Flyway 동작 확인"을 사용자 PC(Docker)에서 진행
-- **환경 정리**: 3개월 전부터 남아있던 도커 볼륨(`order_hub_system_mysql_data`)과, 포트 8082를 선점한 IntelliJ 로컬 프로세스(12일째 실행 중)를 사용자 확인 후 정리
-- **② 기존 DB + baseline**: 남아있던 오래된 볼륨(결제 기능 이전 스키마, `payments` 테이블 없음)에 baseline-on-migrate 적용 → Flyway는 "성공"으로 기록했지만 뒤따른 Hibernate `validate`가 `missing table [payments]`로 기동을 막음. **baseline-on-migrate는 실제 스키마 일치를 검사하지 않는다**는 걸 실증 — 사용자 선택으로 이 볼륨은 삭제
-- **① 빈 DB + V1**: 볼륨 삭제 후 재기동 → V1 마이그레이션 정상 적용, Hibernate `validate` 통과, 시드 계정(admin/user1) 확인, 로그인 화면 200 확인
-- 개념: `study/study_flyway-schema-migration.md` §6-1·§8(갱신), 과정: `process/process_flyway-baseline-setup.md` §5(신규)
+- 12단계(종료 상태 가드)를 전체 전이표로 확장. `OrderStatus`에 표(`canTransitionTo`/`isTerminal`/`selectableStatuses`)를 두고 `OrderService.validateTransition`이 `updateStatus`·`cancel`·`completeAfterPayment` 3경로에서 같은 표를 본다
+- 표: PENDING→PROCESSING/COMPLETED/CANCELLED, PROCESSING→COMPLETED/CANCELLED(PENDING 되돌리기 불가), 종료 상태는 이동 불가, 같은 상태는 no-op 허용. PENDING→COMPLETED 직행은 결제 승인 흐름 때문에 허용
+- **함께 고친 것**: ① 취소된 주문이 `completeAfterPayment`로 COMPLETED가 되던 구멍(결제 후속 허점 ④의 상태 재검사 부분) ② 화면 상태 변경이 `IllegalStateException`에서 500이 나던 것 → Flash 메시지 ③ 상세 화면 select가 갈 수 없는 상태까지 보여주던 것
+- TDD: Red(서비스 2·컨트롤러 1 실패, 전이표는 컴파일 실패) → Green, 변이 확인 2종(전이표에 되돌리기 추가 → 4건 실패 / 컨트롤러 catch 제거 → 1건 실패). 신규 8건, 전체 160건 통과
+- **직접 확인 못 한 것**: 브라우저에서 select가 실제로 줄어드는지(템플릿 렌더링 미테스트), 결제와 취소의 동시 경합 재현
+- ⚠️ PR #66(23단계 = Flyway MySQL 실검증)이 먼저 머지되면 이 파일의 같은 위치가 충돌한다 — 번호는 머지 순서에 맞춰 조정
+- 개념: `study/study_order-status-transition-table-in-enum.md`, 과정: `process/process_order-status-transition-table.md`
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -598,17 +610,17 @@ src/main/java/demo/order_hub_system/
 - [x] ~~기존 실패 테스트 `DashboardApiControllerTest`(관리자 통계 간헐 실패)~~ — 17단계에서 해결 (원인: `PaymentIdempotencyConcurrencyTest`가 커밋한 주문을 정리하지 않음. `study/study_flaky-test-shared-db-leak-and-class-order.md`)
 - [ ] "DB 전체 개수"를 단언하는 다른 테스트가 있는지 점검 (현재는 대시보드 관리자 테스트만 확인). `@Transactional` 없이 커밋하는 새 테스트는 정리 + 개수 확인 패턴을 따를 것
 - [ ] **프로젝트 폴더가 `~/Documents`(iCloud 동기화 대상)에 있어 `build/`에 `… 2.class` 같은 복사본이 생겨 테스트가 아예 실행되지 않을 수 있다** (추정 원인: 동기화 충돌 복사본, 주체는 미확인). 임시 대응: 복사본 삭제 또는 `/tmp` 등에서 검증. 근본 대응: 폴더를 동기화 밖으로 이동하거나 `build/` 제외
-- [ ] 주문 상태 머신: 종료 상태(COMPLETED/CANCELLED) 전이 가드만 추가됨(12단계). 전체 상태 전이표(어떤 상태에서 어떤 상태로 건너뛸 수 있는지)는 아직 명시되지 않음 — 필요해지면 `study/study_order-status-transition-guard.md`를 확장
+- [x] ~~주문 상태 머신 전체 전이표~~ — 23단계에서 `OrderStatus` 전이표로 완료. 남은 것: 결제와 취소의 동시 경합 재현 테스트, 전이 규칙이 늘면 경로별 허용 표 검토 (`study/study_order-status-transition-table-in-enum.md` 6장)
 - [ ] 낙관적 락 충돌 처리는 **안내 메시지만** 적용됨. 충돌 빈도 측정 도구(`loadtest/order_concurrency_test.js`)는 준비되었으나 **사용자 요청으로 실행 보류 중**(2026-10-04) — 재개 시 충돌률을 보고 자동 재시도(새 트랜잭션·멱등성 고려) 또는 비관적 락(`findByIdForUpdate`) 전환 여부를 판단 (`study/study_20260927.md` §4, `study/study_optimistic-lock-db-mechanism.md`, `process/process_order-conflict-load-test.md`)
 
 **백엔드·인프라 학습 로드맵 (2026-10-27 논의, 11단계에서 결제+멱등성 구현 완료)**
 - [x] ~~결제 승인 시뮬레이션 + 멱등성~~ — 11단계에서 구현 완료 (`payment` 도메인, DB unique 제약 + REQUIRES_NEW, 테스트 9건)
 - [ ] 결제 멱등성 후속 허점(`study/study_payment-and-order-completion-atomicity.md` 6장): ① ~~키를 사용자·주문에 묶고 권한 검사를 early return 앞으로 이동~~ — 19단계에서 해결(동시 재조회 경로의 불일치 분기는 미테스트) ② `REQUIRES_NEW`가 요청당 커넥션 2개를 잡음(풀 크기만큼 동시 요청 시 교착 가능, 부하 테스트로 확인 필요) ③ `DataIntegrityViolationException` catch가 넓음 + 키 길이/형식 검증 없음 ④ 안쪽 트랜잭션에서 주문 상태를 재검사하지 않아 취소와 경합 가능 ⑤ 이미 생긴 "결제 있음 + 주문 PENDING" 데이터가 있다면 복구 안 됨
 - [ ] 결제 승인은 **항상 성공**하도록 단순화했다. 승인 실패/재시도/외부 PG 장애 재현(로드맵 6번)은 아직 구현 전 — 이걸 하려면 `Payment`에 상태(enum)를 다시 도입해야 한다
-- [x] ~~Flyway 기반 스키마 관리~~ — 22단계에서 도입(H2 검증)
-- [x] ~~Flyway MySQL 실검증(사용자 PC)~~ — 23단계에서 완료. 빈 DB는 V1이 정상 실행됐고, 오래된 기존 DB는 baseline이 "성공"으로 찍혀도 Hibernate `validate`가 실제 불일치(`missing table [payments]`)를 잡아냄을 확인(`study/study_flyway-schema-migration.md` §6-1)
-- [ ] Flyway 후속: 연습용 V2 마이그레이션, 이미 적용된 V1 수정 시 체크섬 오류 관찰, Testcontainers MySQL 테스트(C안), enum을 `ENUM` 대신 VARCHAR로 바꿀지 판단, "baseline 전 스키마 비교 체크리스트" 필요 여부 검토
-- [ ] 다음 학습 과제를 선택한다. 권장 후보는 **주문 상태 머신(허용 전이 명시)**, 또는 관측성(Actuator·Prometheus·Grafana)이다.
+- [x] ~~Flyway 기반 스키마 관리~~ — 22단계에서 도입(H2 검증). **MySQL 실검증은 남음**
+- [ ] **Flyway MySQL 실검증(사용자 PC)**: ① 빈 DB(`docker compose down -v` 후 `up --build`)에서 V1 실행 ② 기존 `orderdb`(`./gradlew bootRun`)에서 baseline 적용 + `validate` 통과. `Schema validation` 오류가 나면 V1과 기존 DB의 차이이므로 오류 내용을 공유할 것
+- [ ] Flyway 후속: 연습용 V2 마이그레이션, 이미 적용된 V1 수정 시 체크섬 오류 관찰, Testcontainers MySQL 테스트(C안), enum을 `ENUM` 대신 VARCHAR로 바꿀지 판단
+- [ ] 다음 학습 과제를 선택한다. 권장 후보는 **관측성(Actuator·Prometheus·Grafana)** 이다.
 - [ ] 학습 방식(10단계)에 따라 과제마다 **실패 시나리오 체크리스트와 가설**을 먼저 작성하고, 관측성은 다음 과제 이후 도입해 낙관적 락 충돌률 측정과 연결한다.
 - [ ] 재고 예약 과제를 선택하면 예약 만료와 주문 취소가 동시에 실행되는 경쟁 조건, 여러 서버에서 스케줄러가 중복 실행되는 문제까지 단계적으로 검증한다.
 - [ ] Outbox 과제를 선택하면 DB 커밋과 이벤트 발행의 불일치, At-least-once 전달, 소비자 중복 처리와 재시도/DLQ를 학습 대상으로 삼는다.

@@ -174,7 +174,7 @@ public class OrderController {
         OrderDetail orderDetail = orderService.getOrderDetail(id, userDetails.getUsername());
         var order = orderDetail.order();
         model.addAttribute("order", order);
-        model.addAttribute("statuses", OrderStatus.values()); // 상태 변경 select box용
+        model.addAttribute("statuses", order.getStatus().selectableStatuses()); // 상태 변경 select box용 — 전이표상 갈 수 있는 상태만 (브랜치: order-status-state-machine-20261219)
         model.addAttribute("statusHistory", orderDetail.statusHistory());
 
         // 결제 정보가 있으면 화면에 보여주고, 없고 아직 결제 가능한 상태(취소/완료 전)면
@@ -183,7 +183,7 @@ public class OrderController {
         // 같은 숨은 필드 값이 그대로 다시 전송되므로 멱등성이 지켜진다.
         var payment = paymentService.findApprovedPayment(order).orElse(null);
         model.addAttribute("payment", payment);
-        if (payment == null && order.getStatus() != OrderStatus.CANCELLED && order.getStatus() != OrderStatus.COMPLETED) {
+        if (payment == null && !order.getStatus().isTerminal()) {
             model.addAttribute("idempotencyKey", UUID.randomUUID().toString());
         }
         return "order/detail"; // templates/order/detail.html
@@ -205,7 +205,8 @@ public class OrderController {
         try {
             orderService.updateStatus(id, status, userDetails.getUsername());
             redirectAttributes.addFlashAttribute("successMsg", "상태가 변경되었습니다");
-        } catch (AccessDeniedException e) {
+        } catch (AccessDeniedException | IllegalStateException e) {
+            // IllegalStateException: 전이표에 없는 변경 — 수정 전엔 catch가 없어 500이었음 (브랜치: order-status-state-machine-20261219)
             redirectAttributes.addFlashAttribute("errorMsg", e.getMessage());
         } catch (ObjectOptimisticLockingFailureException e) {
             // 취소 상태로 바꾸면 재고가 복구되므로 여기서도 Product 충돌이 날 수 있다

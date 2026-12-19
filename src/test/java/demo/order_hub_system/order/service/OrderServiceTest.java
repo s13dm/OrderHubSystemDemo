@@ -130,6 +130,61 @@ class OrderServiceTest {
         verifyNoInteractions(orderStatusHistoryRepository, productService);
     }
 
+    /**
+     * 상태 머신 — 전이표에 없는 "뒤로 가기"(PROCESSING → PENDING)도 관리자 변경에서 거부해야 한다.
+     * (브랜치: order-status-state-machine-20261219)
+     * 수정 전: 종료 상태만 막았기 때문에 처리 중 주문을 대기중으로 되돌릴 수 있었다.
+     */
+    @Test
+    void updateStatusRejectsGoingBackFromProcessingToPending() {
+        User admin = adminUser(1L);
+        Order order = order(10L, user(2L), OrderStatus.PROCESSING);
+
+        when(userRepository.findByUsername("admin")).thenReturn(Optional.of(admin));
+        when(orderRepository.findById(10L)).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> orderService.updateStatus(10L, OrderStatus.PENDING, "admin"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("처리중 상태에서 대기중 상태로 변경할 수 없습니다");
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PROCESSING);
+        verifyNoInteractions(orderStatusHistoryRepository, productService);
+    }
+
+    /** 표에 있는 전이(PENDING → PROCESSING)는 여전히 이력과 함께 정상 처리된다. */
+    @Test
+    void updateStatusAllowsPendingToProcessingAndRecordsHistory() {
+        User admin = adminUser(1L);
+        Order order = order(10L, user(2L), OrderStatus.PENDING);
+
+        when(userRepository.findByUsername("admin")).thenReturn(Optional.of(admin));
+        when(orderRepository.findById(10L)).thenReturn(Optional.of(order));
+
+        orderService.updateStatus(10L, OrderStatus.PROCESSING, "admin");
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PROCESSING);
+        verify(orderStatusHistoryRepository).save(org.mockito.ArgumentMatchers.any(OrderStatusHistory.class));
+    }
+
+    /**
+     * 상태 머신 — 결제 승인 경로(completeAfterPayment)도 같은 전이표를 따라야 한다.
+     * 수정 전: 이 메서드는 COMPLETED만 확인하고 setStatus를 호출해, 취소된 주문도 COMPLETED로
+     * 되살릴 수 있었다(PaymentService가 앞에서 막아 주지만, 취소와 결제가 경합하면 안쪽 트랜잭션에서
+     * 새로 읽은 주문이 이미 CANCELLED일 수 있다 — HANDOVER 9장 결제 후속 허점 ④).
+     */
+    @Test
+    void completeAfterPaymentRejectsCancelledOrder() {
+        User user = user(1L);
+        Order order = order(10L, user, OrderStatus.CANCELLED);
+
+        assertThatThrownBy(() -> orderService.completeAfterPayment(order, user))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("이미 취소된 주문입니다");
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        verifyNoInteractions(orderStatusHistoryRepository);
+    }
+
     private User user(Long id) {
         return User.builder()
                 .id(id)

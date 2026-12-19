@@ -105,6 +105,8 @@ git 커밋 순서 기준 (오래된 것 → 최신).
   - 관련 문서: `study/study_idempotency-key-binding-to-order-and-access-check.md`
 - **22. 주문 상태 머신 — `OrderStatus` 허용 전이표 하나로 updateStatus/cancel/결제 완료 3경로 통일, 화면 500·select 개선**
   - 관련 문서: `study/study_order-status-transition-table-in-enum.md`, `process/process_order-status-transition-table.md`
+- **23. 로그아웃 GET 앵커 버그 수정, 유실 문서 복구, 주문 상세 종료 상태 select 숨김**
+  - 관련 문서: 이 문서 8장 24~26단계
 
 ---
 
@@ -307,7 +309,10 @@ src/main/java/demo/order_hub_system/
 - **`AuthControllerLogoutTest`**
   - 검증 내용: POST 로그아웃 시 세션 종료, `GET /auth/logout` 404(백엔드는 그대로, 화면만 POST form으로 수정), 대시보드가 POST form으로 렌더링되는지 확인
   - 방식: MockMvc + 실제 Security 체인 + H2
-- 전체 테스트: 163건 (2026-12-19 기준, 모두 통과)
+- **`OrderDetailStatusSelectTest`**
+  - 검증 내용: PENDING 주문은 상태 변경 select가 렌더링되고, COMPLETED/CANCELLED 주문은 select 대신 안내 문구만 보임
+  - 방식: MockMvc + `@MockitoBean OrderService`/`PaymentService`
+- 전체 테스트: 166건 (2026-12-19 기준, 모두 통과)
 
 **프론트(`front/`) 테스트** — `front/`가 2026-11-08에 제거되어 더 이상 없다 (`client.test.ts`, `fieldErrors.test.ts` 등 Vitest 테스트 포함). 과거 기록은 8장·`process/process_20260927_9.md` 참고
 
@@ -607,6 +612,21 @@ src/main/java/demo/order_hub_system/
 - **브랜치 정리**: main에 이미 merge된 로컬 브랜치 다수와, 이번에 origin에도 새 PR로 반영한 `claude/payment-approval-idempotency`를 포함해 사용 끝난 브랜치를 로컬/원격에서 정리함 (상세는 본 커밋 이후 작업 기록 참고)
 - 개념 문서는 신규 작성하지 않음 (원본 문서 `study/study_logout-must-be-post-not-get.md`, `process/process_logout-post-form-fix.md`를 그대로 가져옴)
 
+**25단계 — 2026-12-19 유실된 문서 2건 복구 (브랜치 `recover-lost-docs-20261219`, PR #69)**
+
+- 24단계와 같은 브랜치 정리 중, **PR이 한 번도 만들어지지 않은 채 origin에만 남아 있던** 브랜치 2개에서 main에 없는 문서를 발견해 복구함 (이 항목은 PR #68·#69가 같은 자리에서 충돌해 병합 과정에서 한 번 누락됐다가 이번에 다시 기록함)
+- `result/hook.md`(`claude/add-hook-doc` 브랜치) — "머지 전 질의 규칙": 머지는 되돌리기 어려운 작업이므로 항상 먼저 질의하고 명시적 승인 후에만 실행, 승인은 그 머지 1건에만 유효. `CLAUDE.md` 3장에 참조 연결(해당 브랜치의 다른 `CLAUDE.md` 변경분은 이후 세션에서 바뀐 현재 규칙과 충돌해 제외)
+- `study/study_20261005.md`(`claude/study-tech-catalog` 브랜치) — 2026-10-05 시점 기술 역량 지도·문제 카탈로그 스냅샷 문서(과거 기록 그대로 보존)
+- 코드 변경 없음(문서만)
+
+**26단계 — 2026-12-19 주문 상세 화면: 종료 상태에서 의미 없는 상태 변경 select 숨김 (브랜치 `ui-order-status-select-20261219`)**
+
+- **계기**: 23단계에서 "직접 확인 못 한 것"으로 남겨둔 "브라우저에서 select가 실제로 줄어드는지" 검증 요청에 대응. UI를 가볍게 손보고 싶다는 요청에 맞춰 선택
+- **문제**: `order/detail.html`의 관리자용 "상태 변경" 폼은 주문 상태와 무관하게 항상 렌더링됐다. `OrderStatus.selectableStatuses()`는 종료 상태(COMPLETED/CANCELLED)에서 자기 자신 하나만 반환하므로, 완료·취소된 주문에서도 선택지 1개짜리 select + 버튼이 그대로 보여 관리자가 뭔가 바꿀 수 있는 것처럼 보였다(실제로는 같은 상태로의 no-op만 가능)
+- **수정**: 결제 카드가 이미 쓰던 `order.status.isTerminal()` 분기와 같은 패턴으로, 종료 상태면 폼 대신 "종료된 주문(완료/취소)은 더 이상 상태를 변경할 수 없습니다." 안내 문구(`note-box`)만 보여주도록 변경
+- **TDD**: `OrderDetailStatusSelectTest` 신규(PENDING/COMPLETED/CANCELLED 3건) — 수정 전 템플릿으로 COMPLETED/CANCELLED 2건 실패(Red) 확인 → 수정 후 3건 통과(Green) → `./gradlew test` 전체 166건 통과(회귀 없음)
+- 개념 문서는 신규 작성하지 않음(기존 23단계 문서에 이미 전이표 배경이 설명되어 있고, 이번 변경은 그 UX 적용 범위를 넓힌 것)
+
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -623,7 +643,7 @@ src/main/java/demo/order_hub_system/
 - [x] ~~기존 실패 테스트 `DashboardApiControllerTest`(관리자 통계 간헐 실패)~~ — 17단계에서 해결 (원인: `PaymentIdempotencyConcurrencyTest`가 커밋한 주문을 정리하지 않음. `study/study_flaky-test-shared-db-leak-and-class-order.md`)
 - [ ] "DB 전체 개수"를 단언하는 다른 테스트가 있는지 점검 (현재는 대시보드 관리자 테스트만 확인). `@Transactional` 없이 커밋하는 새 테스트는 정리 + 개수 확인 패턴을 따를 것
 - [ ] **프로젝트 폴더가 `~/Documents`(iCloud 동기화 대상)에 있어 `build/`에 `… 2.class` 같은 복사본이 생겨 테스트가 아예 실행되지 않을 수 있다** (추정 원인: 동기화 충돌 복사본, 주체는 미확인). 임시 대응: 복사본 삭제 또는 `/tmp` 등에서 검증. 근본 대응: 폴더를 동기화 밖으로 이동하거나 `build/` 제외
-- [x] ~~주문 상태 머신 전체 전이표~~ — 23단계에서 `OrderStatus` 전이표로 완료. 남은 것: 결제와 취소의 동시 경합 재현 테스트, 전이 규칙이 늘면 경로별 허용 표 검토 (`study/study_order-status-transition-table-in-enum.md` 6장)
+- [x] ~~주문 상태 머신 전체 전이표~~ — 23단계에서 `OrderStatus` 전이표로 완료. ~~브라우저에서 select가 실제로 줄어드는지~~ — 26단계에서 렌더링 테스트로 확인(종료 상태는 select 자체를 숨기도록 수정). 남은 것: 결제와 취소의 동시 경합 재현 테스트, 전이 규칙이 늘면 경로별 허용 표 검토 (`study/study_order-status-transition-table-in-enum.md` 6장)
 - [ ] 낙관적 락 충돌 처리는 **안내 메시지만** 적용됨. 충돌 빈도 측정 도구(`loadtest/order_concurrency_test.js`)는 준비되었으나 **사용자 요청으로 실행 보류 중**(2026-10-04) — 재개 시 충돌률을 보고 자동 재시도(새 트랜잭션·멱등성 고려) 또는 비관적 락(`findByIdForUpdate`) 전환 여부를 판단 (`study/study_20260927.md` §4, `study/study_optimistic-lock-db-mechanism.md`, `process/process_order-conflict-load-test.md`)
 
 **백엔드·인프라 학습 로드맵 (2026-10-27 논의, 11단계에서 결제+멱등성 구현 완료)**

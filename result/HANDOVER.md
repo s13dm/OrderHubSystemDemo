@@ -4,7 +4,7 @@
 > 지금까지의 기능 구현 · 학습 문서(`study/`) · 작업 기록(`process/`) · 남은 과제를 한 곳에 요약한 문서입니다.
 > 자세한 내용은 각 섹션에 적힌 원본 문서를 참고하세요.
 >
-> 작성일: 2026-09-27 (최종 갱신: 2026-12-19)
+> 작성일: 2026-09-27 (최종 갱신: 2026-12-24)
 
 ---
 
@@ -107,6 +107,8 @@ git 커밋 순서 기준 (오래된 것 → 최신).
   - 관련 문서: `study/study_order-status-transition-table-in-enum.md`, `process/process_order-status-transition-table.md`
 - **23. 로그아웃 GET 앵커 버그 수정, 유실 문서 복구, 주문 상세 종료 상태 select 숨김**
   - 관련 문서: 이 문서 8장 24~26단계
+- **24. Flyway MySQL 실검증 완료 — 빈 DB·기존 DB(baseline+validate) 두 경로 모두 확인**
+  - 관련 문서: 이 문서 8장 27~28단계, `study/study_flyway-schema-migration.md` §6-1·§6-2
 
 ---
 
@@ -627,6 +629,22 @@ src/main/java/demo/order_hub_system/
 - **TDD**: `OrderDetailStatusSelectTest` 신규(PENDING/COMPLETED/CANCELLED 3건) — 수정 전 템플릿으로 COMPLETED/CANCELLED 2건 실패(Red) 확인 → 수정 후 3건 통과(Green) → `./gradlew test` 전체 166건 통과(회귀 없음)
 - 개념 문서는 신규 작성하지 않음(기존 23단계 문서에 이미 전이표 배경이 설명되어 있고, 이번 변경은 그 UX 적용 범위를 넓힌 것)
 
+**27단계 — 2026-12-15 Flyway MySQL Docker 실검증 1차 (PR #66, 기록 복원)**
+
+- ⚠️ 이 항목은 실제로는 **2026-12-15**에 일어난 일이다. 23단계 각주에 적힌 대로, PR #66과 PR #67이 이 문서의 같은 위치를 두고 충돌했고 머지 과정에서 PR #66 쪽 기록이 빠졌다(25단계의 hook.md 복구와 같은 패턴). 오늘(2026-12-24) 작업을 정리하며 뒤늦게 복원함
+- 21·22단계(H2 기준 Flyway 도입)에 이어, 사용자 PC Docker로 실제 MySQL 두 경로를 확인: ① 빈 DB(`docker compose down -v` → 재기동) → V1 정상 실행 ② 몇 달 전부터 남아 있던 기존 볼륨(`ddl-auto: update` 시절, 결제 기능 이전 스키마) → `baseline-on-migrate`는 성공 로그를 남겼지만 바로 뒤 Hibernate `validate`가 `missing table [payments]`로 기동을 막음
+- **발견**: `baseline-on-migrate`는 "이 DB가 실제로 V1과 같은가"를 검사하지 않는다 — `flyway_schema_history`에 기록만 남길 뿐이고, 진짜 검증은 그 뒤에 오는 Hibernate `validate`가 최종 방어선이다
+- 학습용 더미 볼륨이라 삭제 후 ①만 다시 성공 확인, 컨테이너 정리
+- 개념: `study/study_flyway-schema-migration.md` §6-1, 과정: `process/process_flyway-baseline-setup.md` 5장
+
+**28단계 — 2026-12-24 Flyway MySQL 실검증 마무리: 실제로 최신인 기존 DB에서 baseline+validate 통과 (코드 변경 없음, 검증+문서)**
+
+- 27단계에서 못 다 한 것: "기존 DB가 뒤처지지 않고 실제로 V1과 일치할 때" baseline+validate가 **정상 통과**하는지는 그때 확인하지 못했다(쓴 볼륨이 이미 뒤처져 있었음)
+- 이번엔 사용자의 실제 로컬 MySQL(포트 3306, `orderdb`, 사용자 2명 포함, `ddl-auto: update`로 오래 운영돼 Flyway 이력 테이블 없음)로 검증. 진행 전 `SHOW CREATE TABLE` 5개로 V1 SQL과 먼저 대조(컬럼 순서만 다름, 구조 동일)한 뒤 `./gradlew bootRun` → `Successfully baselined schema with version: 1` → `validate` 통과 → 정상 기동. 종료 후 `flyway_schema_history` 1행, `users`/`orders` 행 수 그대로임을 확인(데이터 손상 없음)
+- 같은 세션에서 ① 빈 DB 경로(`docker compose down -v` → `up --build`)도 재확인 — `Successfully applied 1 migration` → 정상 기동
+- 이로써 HANDOVER 9장의 "Flyway MySQL 실검증" 과제(① 빈 DB ② 기존 DB baseline+validate 통과) **양쪽 모두 완료**
+- 코드 변경 없음(검증 + 문서만). 개념: `study/study_flyway-schema-migration.md` §6-2(신규)·§8, 과정: `process/process_flyway-baseline-setup.md` 6장(신규)
+
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -651,8 +669,8 @@ src/main/java/demo/order_hub_system/
 - [x] ~~결제 승인 시뮬레이션 + 멱등성~~ — 11단계에서 구현 완료 (`payment` 도메인, DB unique 제약 + REQUIRES_NEW, 테스트 9건)
 - [ ] 결제 멱등성 후속 허점(`study/study_payment-and-order-completion-atomicity.md` 6장): ① ~~키를 사용자·주문에 묶고 권한 검사를 early return 앞으로 이동~~ — 19단계에서 해결(동시 재조회 경로의 불일치 분기는 미테스트) ② `REQUIRES_NEW`가 요청당 커넥션 2개를 잡음(풀 크기만큼 동시 요청 시 교착 가능, 부하 테스트로 확인 필요) ③ `DataIntegrityViolationException` catch가 넓음 + 키 길이/형식 검증 없음 ④ 안쪽 트랜잭션에서 주문 상태를 재검사하지 않아 취소와 경합 가능 ⑤ 이미 생긴 "결제 있음 + 주문 PENDING" 데이터가 있다면 복구 안 됨
 - [ ] 결제 승인은 **항상 성공**하도록 단순화했다. 승인 실패/재시도/외부 PG 장애 재현(로드맵 6번)은 아직 구현 전 — 이걸 하려면 `Payment`에 상태(enum)를 다시 도입해야 한다
-- [x] ~~Flyway 기반 스키마 관리~~ — 22단계에서 도입(H2 검증). **MySQL 실검증은 남음**
-- [ ] **Flyway MySQL 실검증(사용자 PC)**: ① 빈 DB(`docker compose down -v` 후 `up --build`)에서 V1 실행 ② 기존 `orderdb`(`./gradlew bootRun`)에서 baseline 적용 + `validate` 통과. `Schema validation` 오류가 나면 V1과 기존 DB의 차이이므로 오류 내용을 공유할 것
+- [x] ~~Flyway 기반 스키마 관리~~ — 22단계에서 도입(H2 검증), 27·28단계에서 MySQL 실검증까지 완료
+- [x] ~~Flyway MySQL 실검증(사용자 PC)~~ — ① 빈 DB V1 실행(27·28단계) ② 기존 `orderdb` baseline+validate 통과(28단계, 2026-12-24) 둘 다 확인. 27단계에서는 뒤처진 볼륨이라 validate가 불일치를 잡아내는 경로만 확인했었음
 - [ ] Flyway 후속: 연습용 V2 마이그레이션, 이미 적용된 V1 수정 시 체크섬 오류 관찰, Testcontainers MySQL 테스트(C안), enum을 `ENUM` 대신 VARCHAR로 바꿀지 판단
 - [ ] 다음 학습 과제를 선택한다. 권장 후보는 **관측성(Actuator·Prometheus·Grafana)** 이다.
 - [ ] 학습 방식(10단계)에 따라 과제마다 **실패 시나리오 체크리스트와 가설**을 먼저 작성하고, 관측성은 다음 과제 이후 도입해 낙관적 락 충돌률 측정과 연결한다.

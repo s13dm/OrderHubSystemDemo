@@ -87,6 +87,16 @@ H2는 "V1 SQL이 문법적으로 돌고 엔티티와 맞는지"만 보여준다.
 
 이 로컬 DB는 학습용 더미 데이터라 보존 가치가 없어 볼륨을 삭제하고 다시 1번(빈 DB) 경로로 검증했다.
 
+### 6-2. 실제로 "최신 상태인" 기존 DB에서의 baseline + validate (2026-12-24)
+
+6-1의 2번은 **스키마가 뒤처진** 기존 DB였고, 결과는 "validate가 불일치를 잡아낸다"는 것만 증명했다 — "baseline + validate가 정상 통과한다"는 아직 확인하지 못한 채였다. 이번엔 사용자의 실제 로컬 MySQL(포트 3306, `ddl-auto: update`로 오랫동안 운영돼 Flyway 이력 테이블이 없는 `orderdb`, 사용자 2명 포함)로 검증했다.
+
+1. 먼저 `SHOW CREATE TABLE`로 5개 테이블을 V1 SQL과 직접 대조 — 컬럼 순서만 다르고 타입·제약·enum 값까지 동일함을 확인(이번엔 사람이 baseline 전에 스키마를 먼저 비교한 셈 — §8에서 "없다"고 적었던 그 절차를 처음 실제로 해 봄)
+2. `./gradlew bootRun`으로 기동 → 로그에 `Creating Schema History table ... with baseline` → `Successfully baselined schema with version: 1` → 뒤이은 Hibernate `validate`도 통과 → `Started OrderHubSystemApplication`
+3. 종료 후 `flyway_schema_history`에 `BASELINE`/`version 1`/`success=1` 1행만 생성됐고, `users`/`orders` 행 수는 그대로임을 확인(데이터 손상 없음)
+
+**핵심**: baseline은 "믿고 거는" 것이고, 그 믿음이 맞는지는 ① 사람이 미리 스키마를 비교하거나 ② validate가 사후에 잡아내는 두 가지로만 확인된다. 이번엔 ①을 먼저 하고 ②로 재확인한 셈이라 가장 안전한 순서였다.
+
 ## 7. 수정 전/후 비교
 
 | | 수정 전 | 수정 후 |
@@ -102,7 +112,7 @@ H2는 "V1 SQL이 문법적으로 돌고 엔티티와 맞는지"만 보여준다.
 - ~~실제 MySQL에서 V1이 실행되는지~~ / ~~기존 `orderdb`에 baseline이 정상 적용되고 `validate`를 통과하는지~~ → §6-1에서 Docker MySQL로 두 경로 모두 확인 완료(빈 DB 성공, 오래된 기존 DB는 `validate`가 불일치를 잡아냄)
 - Hibernate의 `validate`는 컬럼 이름·타입은 보지만 **인덱스/제약 이름은 보지 않는다**.
 - **H2의 `ENUM` 처리와 MySQL의 `ENUM` 검증이 같은지**는 §6-1에서 실제 MySQL로 확인했다(같은 V1 SQL이 양쪽에서 통과) — 다만 "다른 enum 값을 추가했을 때의 차이"까지는 아직 실험하지 않았다.
-- **기존 DB가 baseline 버전과 실제로 일치하는지 사람이 먼저 확인하는 절차**는 아직 없다(§6-1 참고). 다음 마이그레이션 과제 때 "baseline 전 스키마 비교 체크리스트"를 만들지 검토.
+- ~~기존 DB가 baseline 버전과 실제로 일치하는지 사람이 먼저 확인하는 절차~~ → §6-2에서 `SHOW CREATE TABLE` 대조로 실제 수행, baseline+validate 정상 통과까지 확인 완료. 다음 마이그레이션 과제 때는 이 비교를 스크립트/체크리스트로 만들지 검토(아직 수작업)
 
 ## 9. ✅ 이해도 점검 체크리스트
 

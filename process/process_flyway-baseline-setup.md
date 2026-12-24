@@ -28,7 +28,8 @@
 
 ## 4. 검증하지 못한 것 (남은 일)
 
-- ~~실제 MySQL에서 V1 실행, 기존 `orderdb` baseline + `validate` 통과 여부~~ → 5장에서 완료
+- 실제 MySQL에서 V1 실행 여부 → 5장에서 확인(빈 DB 경로만 성공)
+- 기존 `orderdb`에 baseline + `validate`가 **정상 통과**하는 경우 → 5장에서 쓴 볼륨은 스키마가 뒤처져 있어 이 경로는 아직 확인 못 함 → 6장에서 완료
 - 연습용 `V2` 마이그레이션과 체크섬 불일치(이미 적용된 V1 수정) 관찰은 이번 범위에서 제외.
 
 ## 5. 실제 MySQL(Docker) 검증 (2026-12-15)
@@ -41,4 +42,16 @@
 4. **① 빈 DB에서 V1 실행**: `docker compose down -v` → `docker compose up -d` → 로그에 `Migrating schema 'orderdb' to version "1 - create initial schema"` → `Successfully applied 1 migration` → 정상 기동. `SHOW TABLES`로 `payments` 포함 5개 테이블 확인, `SELECT username, role FROM users`로 시드 계정(admin/ADMIN, user1/USER) 확인, `GET /auth/login` 200 확인.
 5. 검증 끝난 뒤 `docker compose down`(컨테이너만 정리, 새로 만든 빈 DB 볼륨은 유지 — 사용자 선택).
 
-개념 정리: `study/study_flyway-schema-migration.md` §6-1, §8.
+## 6. "정상적으로 최신인" 기존 DB에서 baseline + validate 통과 (2026-12-24)
+
+5장에서 쓴 기존 DB는 사실 결제 기능(11단계) 이전의 **뒤처진** 스키마였다 — baseline은 로그상 성공했지만 바로 뒤 `validate`가 `missing table [payments]`로 기동을 막았다. 그래서 "baseline + validate가 실제로 통과하는 정상 케이스"는 그때 확인하지 못했다.
+
+1. 이번 세션에서 사용자의 로컬 MySQL(포트 3306)에 `orderdb`가 이미 떠 있는 것을 발견 — `ddl-auto: update`로 오래 운영돼 Flyway 이력 테이블이 없고, 사용자 2명이 들어있는 **실제 데이터**였다.
+2. 진행 전에 `SHOW CREATE TABLE users/products/orders/order_status_history/payments`로 5개 테이블을 전부 V1 SQL과 대조 — 컬럼 순서만 다르고 타입·제약·enum 값이 동일함을 먼저 확인했다(5장에서는 이 비교 없이 바로 시도했다가 실패했던 것과 대비).
+3. `./gradlew bootRun` 실행 → `Successfully baselined schema with version: 1` → Hibernate `validate` 통과 → `Started OrderHubSystemApplication`.
+4. 종료 후 `flyway_schema_history`(BASELINE 1행)·`users`(2행, 그대로)·`orders`(0행, 그대로)를 직접 조회해 데이터가 손상되지 않았음을 확인.
+5. 같은 세션에서 ① 빈 DB 경로도 재확인(`docker compose down -v` → `up --build`) → `Successfully applied 1 migration` → 정상 기동. 검증 뒤 `docker compose down`으로 컨테이너 정리.
+
+이로써 Flyway MySQL 실검증의 두 경로(① 빈 DB, ② 기존 DB)가 모두 "정상 케이스" 기준으로 확인됐다.
+
+개념 정리: `study/study_flyway-schema-migration.md` §6-1, §6-2, §8.

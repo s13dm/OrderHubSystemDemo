@@ -9,6 +9,9 @@ import demo.order_hub_system.user.entity.User;
 import demo.order_hub_system.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -135,6 +138,43 @@ class PaymentServiceTest {
         //   서비스가 따로 호출하면 다시 "결제만 커밋된" 틈이 생기므로 호출하지 않는 것을 고정한다.
         assertThat(result).isSameAs(saved);
         verify(orderService, never()).completeAfterPayment(any(), any());
+    }
+
+    /**
+     * payment-concurrency-hardening-20261226: 형식이 틀린 키는 DB에 가기 전에 거부한다
+     * (수정 전엔 빈 값도 저장됐고, 100자를 넘기면 DB 오류가 "이미 결제된 주문"으로 둔갑했다)
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   ", "has space", "<script>", "한글키"})
+    void malformedIdempotencyKey_isRejectedBeforeTouchingDatabase(String key) {
+        assertThatThrownBy(() -> paymentService.approve(1L, key, "user1"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("잘못된 결제 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요");
+        verifyNoInteractions(orderService, paymentRepository, paymentWriter);
+    }
+
+    @Test
+    void tooLongIdempotencyKey_isRejected() {
+        assertThatThrownBy(() -> paymentService.approve(1L, "a".repeat(101), "user1"))
+                .isInstanceOf(IllegalStateException.class);
+        verifyNoInteractions(orderService, paymentRepository, paymentWriter);
+    }
+
+    /** 중복 키/중복 주문이 아닌 DB 제약 오류는 "이미 결제됨"으로 바꾸지 않고 그대로 올린다 */
+    @Test
+    void unrelatedIntegrityViolation_isNotReportedAsAlreadyPaid() {
+        User user = user(1L, "user1");
+        Order order = order(10L, user, OrderStatus.PENDING);
+        DataIntegrityViolationException failure = new DataIntegrityViolationException("다른 제약 위반");
+
+        when(orderService.getOrder(10L, "user1")).thenReturn(order);
+        when(userRepository.findByUsername("user1")).thenReturn(Optional.of(user));
+        when(paymentRepository.findByIdempotencyKey("key-6")).thenReturn(Optional.empty());
+        when(paymentRepository.findByOrder(order)).thenReturn(Optional.empty());
+        when(paymentWriter.insertAndCompleteOrder(10L, "key-6", user)).thenThrow(failure);
+        when(paymentWriter.findByIdempotencyKey("key-6", 10L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> paymentService.approve(10L, "key-6", "user1")).isSameAs(failure);
     }
 
     private User user(Long id, String username) {

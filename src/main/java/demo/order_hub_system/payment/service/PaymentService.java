@@ -11,9 +11,8 @@ import demo.order_hub_system.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * 결제 승인 시뮬레이션을 담당하는 서비스 클래스
@@ -36,6 +35,9 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class PaymentService {
 
+    // payment-concurrency-hardening-20261226: 화면이 발급하는 UUID를 포함하는 안전한 문자만, 컬럼 길이(100) 이내
+    private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("[A-Za-z0-9_-]{1,100}");
+
     private final PaymentRepository paymentRepository;
     private final PaymentWriter paymentWriter; // INSERT를 REQUIRES_NEW로 분리한 전용 빈
     private final OrderService orderService;   // 주문 조회(접근 제어 포함)/완료 처리 위임
@@ -51,8 +53,14 @@ public class PaymentService {
      * @throws org.springframework.security.access.AccessDeniedException 타인의 주문인 경우 (OrderService.getOrder()) - 같은 키 재요청이어도 가장 먼저 검사한다
      * @throws IllegalStateException 이미 결제된 주문/취소된 주문/완료된 주문에 결제를 시도했거나, 키를 다른 주문에 재사용한 경우
      */
-    @Transactional
+    // payment-concurrency-hardening-20261226: @Transactional을 뺐다. 바깥 트랜잭션이 커넥션을 쥔 채
+    //   저장 트랜잭션이 하나를 더 요청해, 풀 크기만큼 동시 결제가 오면 모두 멈출 수 있었다.
+    //   원자성이 필요한 구간(저장+완료)은 PaymentWriter의 트랜잭션 하나에 모여 있다.
     public Payment approve(Long orderId, String idempotencyKey, String username) {
+        if (idempotencyKey == null || !IDEMPOTENCY_KEY.matcher(idempotencyKey).matches()) {
+            throw new IllegalStateException("잘못된 결제 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요");
+        }
+
         // 본인 주문이거나 ADMIN인지는 기존 OrderService의 접근 제어를 그대로 재사용
         // bind-idempotency-key-to-order-20261109: 키 조회보다 먼저 검사한다. 예전에는 키 조회가 앞서서,
         //   접근 권한이 없는 주문 요청에도 같은 키의 결제를 돌려줬다 (남의 결제 정보 노출)
@@ -87,9 +95,16 @@ public class PaymentService {
         } catch (DataIntegrityViolationException e) {
             // 위의 애플리케이션 체크를 통과한 뒤, 저장 직전에 다른 요청이 먼저 커밋한 경우.
             // 같은 idempotencyKey로 재조회되면 "나와 동일한 요청이 먼저 끝남" = 멱등하게 그 결과를 반환.
-            // 못 찾으면 "다른 요청(다른 키)이 이 주문을 먼저 결제함" = 진짜 충돌이므로 예외로 알린다.
-            return paymentWriter.findByIdempotencyKey(idempotencyKey, orderId)
-                    .orElseThrow(() -> new IllegalStateException("이미 결제된 주문입니다"));
+            // 못 찾았고 주문에 결제가 있으면 "다른 요청(다른 키)이 이 주문을 먼저 결제함" = 진짜 충돌.
+            // payment-concurrency-hardening-20261226: 둘 다 아니면 다른 제약 오류이므로 숨기지 않고 그대로 올린다
+            Optional<Payment> sameKey = paymentWriter.findByIdempotencyKey(idempotencyKey, orderId);
+            if (sameKey.isPresent()) {
+                return sameKey.get();
+            }
+            if (paymentRepository.findByOrder(order).isPresent()) {
+                throw new IllegalStateException("이미 결제된 주문입니다");
+            }
+            throw e;
         }
     }
 

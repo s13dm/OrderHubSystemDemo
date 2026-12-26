@@ -1,5 +1,6 @@
 package demo.order_hub_system.order.service;
 
+import demo.order_hub_system.common.metrics.BusinessMetrics;
 import demo.order_hub_system.common.exception.ResourceNotFoundException;
 import demo.order_hub_system.order.dto.OrderCreateRequest;
 import demo.order_hub_system.order.dto.OrderDetail;
@@ -39,6 +40,7 @@ public class OrderService {
     private final UserRepository userRepository; // username → User 엔티티 변환에 필요
     private final OrderStatusHistoryRepository orderStatusHistoryRepository; // 상태 변경 이력 기록용
     private final ProductService productService; // 재고 차감/복구 연동
+    private final BusinessMetrics businessMetrics; // observability-metrics-20261226: 업무 지표
 
     /**
      * 주문 목록 조회 (권한에 따라 범위 다름)
@@ -298,6 +300,7 @@ public class OrderService {
                 .changedBy(changedBy)
                 .build();
         orderStatusHistoryRepository.save(history);
+        businessMetrics.orderStatusChanged(fromStatus, toStatus); // observability-metrics-20261226: 이력이 남는 곳 = 상태가 바뀌는 곳
     }
 
     /**

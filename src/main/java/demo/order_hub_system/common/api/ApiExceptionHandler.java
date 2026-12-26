@@ -1,5 +1,6 @@
 package demo.order_hub_system.common.api;
 
+import demo.order_hub_system.common.metrics.BusinessMetrics;
 import demo.order_hub_system.user.service.LoginAttemptService;
 import demo.order_hub_system.common.exception.DuplicateResourceException;
 import demo.order_hub_system.common.exception.ResourceNotFoundException;
@@ -39,6 +40,12 @@ import java.util.List;
  */
 @RestControllerAdvice(annotations = org.springframework.web.bind.annotation.RestController.class)
 public class ApiExceptionHandler {
+
+    private final BusinessMetrics businessMetrics;
+
+    public ApiExceptionHandler(BusinessMetrics businessMetrics) {
+        this.businessMetrics = businessMetrics;
+    }
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
@@ -121,6 +128,7 @@ public class ApiExceptionHandler {
      */
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
     public ResponseEntity<ApiErrorResponse> handleOptimisticLock(ObjectOptimisticLockingFailureException e) {
+        businessMetrics.optimisticLockConflict(); // observability-metrics-20261226
         return respond(ApiErrorCode.CONCURRENT_MODIFICATION, ApiErrorResponse.of(ApiErrorCode.CONCURRENT_MODIFICATION));
     }
 

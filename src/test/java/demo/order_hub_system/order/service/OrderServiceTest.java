@@ -1,5 +1,6 @@
 package demo.order_hub_system.order.service;
 
+import demo.order_hub_system.common.metrics.BusinessMetrics;
 import demo.order_hub_system.order.dto.OrderDetail;
 import demo.order_hub_system.order.entity.Order;
 import demo.order_hub_system.order.entity.OrderStatus;
@@ -35,6 +36,9 @@ class OrderServiceTest {
     private OrderStatusHistoryRepository orderStatusHistoryRepository;
     @Mock
     private ProductService productService;
+
+    @Mock
+    private BusinessMetrics businessMetrics;
 
     @InjectMocks
     private OrderService orderService;

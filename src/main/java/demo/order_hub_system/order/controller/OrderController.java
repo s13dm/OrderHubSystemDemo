@@ -1,5 +1,6 @@
 package demo.order_hub_system.order.controller;
 
+import demo.order_hub_system.common.metrics.BusinessMetrics;
 import demo.order_hub_system.order.dto.OrderCreateRequest;
 import demo.order_hub_system.order.dto.OrderDetail;
 import demo.order_hub_system.order.entity.OrderStatus;
@@ -54,6 +55,7 @@ public class OrderController {
     private final OrderService orderService;
     private final ProductService productService; // 주문 등록 폼의 상품 선택 목록 제공용
     private final PaymentService paymentService; // 결제 승인/조회용
+    private final BusinessMetrics businessMetrics;
 
     // 낙관적 락 충돌 시 사용자에게 보여줄 메시지 - 3개 엔드포인트가 같은 문구를 쓰도록 상수로 통일
     private static final String OPTIMISTIC_LOCK_MSG = "다른 사용자가 동시에 처리했습니다. 다시 시도해 주세요";
@@ -146,6 +148,7 @@ public class OrderController {
             model.addAttribute("products", productService.findAll());
             return "order/create";
         } catch (ObjectOptimisticLockingFailureException e) {
+            businessMetrics.optimisticLockConflict(); // observability-metrics-20261226
             // 같은 상품을 동시에 주문해 재고 갱신이 충돌한 경우 - 트랜잭션은 이미 롤백되어 재고/주문 모두 그대로.
             // 재고 부족과 같은 방식으로 폼을 다시 그려, 사용자가 최신 재고를 보고 다시 제출하게 한다.
             model.addAttribute("errorMsg", OPTIMISTIC_LOCK_MSG);
@@ -209,6 +212,7 @@ public class OrderController {
             // IllegalStateException: 전이표에 없는 변경 — 수정 전엔 catch가 없어 500이었음 (브랜치: order-status-state-machine-20261219)
             redirectAttributes.addFlashAttribute("errorMsg", e.getMessage());
         } catch (ObjectOptimisticLockingFailureException e) {
+            businessMetrics.optimisticLockConflict(); // observability-metrics-20261226
             // 취소 상태로 바꾸면 재고가 복구되므로 여기서도 Product 충돌이 날 수 있다
             redirectAttributes.addFlashAttribute("errorMsg", OPTIMISTIC_LOCK_MSG);
         }
@@ -256,6 +260,7 @@ public class OrderController {
         } catch (AccessDeniedException | IllegalStateException e) {
             redirectAttributes.addFlashAttribute("errorMsg", e.getMessage());
         } catch (ObjectOptimisticLockingFailureException e) {
+            businessMetrics.optimisticLockConflict(); // observability-metrics-20261226
             // 취소 시 재고 복구(increaseStock)가 다른 주문과 동시에 일어나 충돌한 경우
             redirectAttributes.addFlashAttribute("errorMsg", OPTIMISTIC_LOCK_MSG);
         }

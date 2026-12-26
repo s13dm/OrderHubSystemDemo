@@ -52,7 +52,32 @@ services:
       # (참고: study/study_ddl-auto-schema-management.md)
       # flyway-schema-migration-20261215: update → validate (스키마는 Flyway가 관리, application.yaml과 같은 값)
       SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+      # observability-metrics-20261226: 컨테이너 네트워크의 Prometheus가 읽을 수 있게 연다. 9091은 호스트에 매핑하지 않는다
+      MANAGEMENT_SERVER_ADDRESS: 0.0.0.0
     restart: on-failure   # 혹시 DB 연결 타이밍 문제로 한 번 실패해도 자동 재시도
+
+  # ── 관측성 (선택) ────────────────────────────────────────────
+  # observability-metrics-20261226: docker compose --profile monitoring up --build 일 때만 뜬다
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: [monitoring]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+
+  grafana:
+    image: grafana/grafana:latest
+    profiles: [monitoring]
+    depends_on: [prometheus]
+    environment:
+      # 로컬 학습용 기본값. 내 PC(127.0.0.1)에서만 접속된다
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
 
 volumes:
   mysql_data:

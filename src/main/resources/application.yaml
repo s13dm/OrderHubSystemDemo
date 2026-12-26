@@ -49,3 +49,18 @@ spring:
       password: admin123
 server:
   port: 8082
+# observability-metrics-20261226: 지표는 서비스 포트(8082)와 분리해 관리 포트에서만 제공한다.
+#   기본은 내 PC에서만 접근(127.0.0.1). docker compose에서는 Prometheus가 읽을 수 있게 환경변수로 연다.
+management:
+  server:
+    port: 9091
+    address: 127.0.0.1
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  metrics:
+    distribution:
+      # 응답 시간 p95를 계산할 수 있게 히스토그램을 남긴다
+      percentiles-histogram:
+        "[http.server.requests]": true

@@ -1,5 +1,6 @@
 package demo.order_hub_system.payment.service;
 
+import demo.order_hub_system.common.metrics.BusinessMetrics;
 import demo.order_hub_system.common.exception.ResourceNotFoundException;
 import demo.order_hub_system.order.entity.Order;
 import demo.order_hub_system.order.entity.OrderStatus;
@@ -54,6 +55,7 @@ public class PaymentWriter {
     private final OrderRepository orderRepository;
     private final OrderService orderService;
     private final EntityManager entityManager;
+    private final BusinessMetrics businessMetrics;
 
     /**
      * 결제 저장 + 주문 완료 처리를 "하나의 새 트랜잭션"으로 묶어서 실행한다.
@@ -81,6 +83,7 @@ public class PaymentWriter {
             if (!sameKey.get().isForOrder(orderId)) {
                 throw new IllegalStateException(KEY_USED_FOR_OTHER_ORDER);
             }
+            businessMetrics.paymentReplayed();
             return sameKey.get();
         }
         if (order.getStatus() == OrderStatus.CANCELLED) {
@@ -106,6 +109,7 @@ public class PaymentWriter {
 
         // 결제 승인 후 주문 상태 전이는 OrderService가 책임진다 (REQUIRED라서 이 트랜잭션에 합류)
         orderService.completeAfterPayment(order, approvedBy);
+        businessMetrics.paymentApproved(); // observability-metrics-20261226: 커밋 뒤에 센다
         return saved;
     }
 

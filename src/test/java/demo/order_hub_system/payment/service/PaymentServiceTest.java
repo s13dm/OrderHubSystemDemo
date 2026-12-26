@@ -1,5 +1,6 @@
 package demo.order_hub_system.payment.service;
 
+import demo.order_hub_system.common.metrics.BusinessMetrics;
 import demo.order_hub_system.order.entity.Order;
 import demo.order_hub_system.order.entity.OrderStatus;
 import demo.order_hub_system.order.service.OrderService;
@@ -46,6 +47,9 @@ class PaymentServiceTest {
     private OrderService orderService;
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private BusinessMetrics businessMetrics;
 
     @InjectMocks
     private PaymentService paymentService;

@@ -191,7 +191,7 @@ public class OrderService {
         if (!isAdmin(user)) {
             throw new AccessDeniedException("관리자만 상태를 변경할 수 있습니다");
         }
-        Order order = findOrder(id);
+        Order order = findOrderForUpdate(id);
 
         OrderStatus previousStatus = order.getStatus();
 
@@ -226,7 +226,7 @@ public class OrderService {
     @Transactional
     public void cancel(Long id, String username) {
         User user = findUser(username);
-        Order order = findOrder(id);
+        Order order = findOrderForUpdate(id);
         validateOrderAccess(order, user);
 
         if (order.getStatus() == OrderStatus.CANCELLED) {
@@ -349,6 +349,12 @@ public class OrderService {
         return orderRepository.findById(id)
                 // 수정 전: IllegalArgumentException → API에서 400과 구분되지 않음. 수정 후: ResourceNotFoundException → 404
                 // (IllegalArgumentException의 하위 타입이라 기존 catch/테스트는 그대로 동작) (참고: study/study_20260927_2.md "에러 응답을 어떻게 설계할까")
+                .orElseThrow(() -> new ResourceNotFoundException("주문을 찾을 수 없습니다"));
+    }
+
+    // payment-concurrency-hardening-20261226: 상태를 바꿀 때는 행을 잠그고 읽는다 (결제와의 경합 방지)
+    private Order findOrderForUpdate(Long id) {
+        return orderRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("주문을 찾을 수 없습니다"));
     }
 

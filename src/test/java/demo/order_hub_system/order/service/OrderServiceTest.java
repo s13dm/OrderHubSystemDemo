@@ -67,7 +67,7 @@ class OrderServiceTest {
         Order order = order(10L, user, OrderStatus.CANCELLED);
 
         when(userRepository.findByUsername("user")).thenReturn(Optional.of(user));
-        when(orderRepository.findById(10L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(order));
 
         assertThatThrownBy(() -> orderService.cancel(10L, "user"))
                 .isInstanceOf(IllegalStateException.class)
@@ -90,7 +90,7 @@ class OrderServiceTest {
         Order order = order(10L, user(2L), OrderStatus.COMPLETED);
 
         when(userRepository.findByUsername("admin")).thenReturn(Optional.of(admin));
-        when(orderRepository.findById(10L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(order));
 
         assertThatThrownBy(() -> orderService.updateStatus(10L, OrderStatus.PROCESSING, "admin"))
                 .isInstanceOf(IllegalStateException.class)
@@ -106,7 +106,7 @@ class OrderServiceTest {
         Order order = order(10L, user(2L), OrderStatus.CANCELLED);
 
         when(userRepository.findByUsername("admin")).thenReturn(Optional.of(admin));
-        when(orderRepository.findById(10L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(order));
 
         assertThatThrownBy(() -> orderService.updateStatus(10L, OrderStatus.COMPLETED, "admin"))
                 .isInstanceOf(IllegalStateException.class)
@@ -122,7 +122,7 @@ class OrderServiceTest {
         Order order = order(10L, user(2L), OrderStatus.COMPLETED);
 
         when(userRepository.findByUsername("admin")).thenReturn(Optional.of(admin));
-        when(orderRepository.findById(10L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(order));
 
         orderService.updateStatus(10L, OrderStatus.COMPLETED, "admin");
 
@@ -141,7 +141,7 @@ class OrderServiceTest {
         Order order = order(10L, user(2L), OrderStatus.PROCESSING);
 
         when(userRepository.findByUsername("admin")).thenReturn(Optional.of(admin));
-        when(orderRepository.findById(10L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(order));
 
         assertThatThrownBy(() -> orderService.updateStatus(10L, OrderStatus.PENDING, "admin"))
                 .isInstanceOf(IllegalStateException.class)
@@ -158,7 +158,7 @@ class OrderServiceTest {
         Order order = order(10L, user(2L), OrderStatus.PENDING);
 
         when(userRepository.findByUsername("admin")).thenReturn(Optional.of(admin));
-        when(orderRepository.findById(10L)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(order));
 
         orderService.updateStatus(10L, OrderStatus.PROCESSING, "admin");
 

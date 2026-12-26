@@ -2,11 +2,14 @@ package demo.order_hub_system.payment.service;
 
 import demo.order_hub_system.common.exception.ResourceNotFoundException;
 import demo.order_hub_system.order.entity.Order;
+import demo.order_hub_system.order.entity.OrderStatus;
 import demo.order_hub_system.order.repository.OrderRepository;
 import demo.order_hub_system.order.service.OrderService;
 import demo.order_hub_system.payment.entity.Payment;
 import demo.order_hub_system.payment.repository.PaymentRepository;
 import demo.order_hub_system.user.entity.User;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -39,6 +42,8 @@ import java.util.Optional;
  *   INSERT 실패 후 "그 사이 커밋된 다른 트랜잭션의 결과"를 봐야 하는데, 바깥 트랜잭션이
  *   이미 같은 행에 대해 읽은 적이 있다면 격리 수준에 따라 오래된 스냅샷을 다시 돌려줄 수 있다.
  *   새 트랜잭션에서 다시 읽으면 그 시점의 최신 커밋 데이터를 확실히 가져온다.
+ * payment-concurrency-hardening-20261226: approve()에 바깥 트랜잭션이 없어졌으므로 위의 "바깥 오염" 설명은
+ *   누군가 트랜잭션 안에서 호출할 때의 방어로만 남는다. (study/study_payment-lock-and-connection-usage.md)
  * (참고: study/study_payment-approval-idempotency.md)
  */
 @Component
@@ -48,6 +53,7 @@ public class PaymentWriter {
     private final PaymentRepository paymentRepository;
     private final OrderRepository orderRepository;
     private final OrderService orderService;
+    private final EntityManager entityManager;
 
     /**
      * 결제 저장 + 주문 완료 처리를 "하나의 새 트랜잭션"으로 묶어서 실행한다.
@@ -62,8 +68,31 @@ public class PaymentWriter {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Payment insertAndCompleteOrder(Long orderId, String idempotencyKey, User approvedBy) {
-        Order order = orderRepository.findById(orderId)
+        // payment-concurrency-hardening-20261226: 주문 행을 잠근 뒤에 상태를 다시 판단한다.
+        //   approve()의 검사는 잠금 없이 읽은 값이라, 그 사이 취소/결제가 끝났을 수 있다.
+        Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("주문을 찾을 수 없습니다"));
+        // 화면 요청(open-in-view)에서는 앞에서 읽은 객체가 그대로 돌아오고 잠금 조회만으로는 값이 갱신되지 않는다
+        entityManager.refresh(order, LockModeType.PESSIMISTIC_WRITE);
+
+        // 잠금을 기다리는 동안 같은 키의 요청이 끝났다면 멱등 재생
+        Optional<Payment> sameKey = paymentRepository.findByIdempotencyKey(idempotencyKey);
+        if (sameKey.isPresent()) {
+            if (!sameKey.get().isForOrder(orderId)) {
+                throw new IllegalStateException(KEY_USED_FOR_OTHER_ORDER);
+            }
+            return sameKey.get();
+        }
+        if (order.getStatus() == OrderStatus.CANCELLED) {
+            throw new IllegalStateException("취소된 주문은 결제할 수 없습니다");
+        }
+        if (paymentRepository.findByOrder(order).isPresent()) {
+            throw new IllegalStateException("이미 결제된 주문입니다");
+        }
+        if (order.getStatus() == OrderStatus.COMPLETED) {
+            throw new IllegalStateException("이미 완료된 주문입니다");
+        }
+
         Payment payment = Payment.builder()
                 .order(order)
                 .idempotencyKey(idempotencyKey)

@@ -5,11 +5,14 @@ import demo.order_hub_system.order.entity.OrderStatus;
 import demo.order_hub_system.user.entity.User;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 주문 DB 접근을 담당하는 Repository 인터페이스
@@ -25,6 +28,15 @@ import java.util.List;
  *   countBy{필드1}And{필드2}        → SELECT COUNT(*) WHERE 필드1 = ? AND 필드2 = ?
  */
 public interface OrderRepository extends JpaRepository<Order, Long> {
+
+    /**
+     * 주문 행을 잠그고 조회한다 (SELECT ... FOR UPDATE).
+     * payment-concurrency-hardening-20261226: 상태를 바꾸는 경로(결제/취소/관리자 변경)가 같은 주문에서 줄을 서게 해,
+     * 둘 다 옛 상태를 읽고 덮어쓰는 것을 막는다.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from Order o where o.id = :id")
+    Optional<Order> findByIdForUpdate(@Param("id") Long id);
 
     /**
      * 특정 사용자의 주문 목록을 최신순으로 조회

@@ -45,6 +45,7 @@ public interface OrderStatusHistoryRepository extends JpaRepository<OrderStatusH
      *      JOIN users u ON h.changed_by = u.id
      *      WHERE h.order_id = ? ORDER BY h.changed_at DESC
      */
-    @Query("SELECT h FROM OrderStatusHistory h JOIN FETCH h.changedBy WHERE h.order = :order ORDER BY h.changedAt DESC")
+    // order-expiry-20261226: 시스템 이력(changedBy 없음)이 빠지지 않도록 LEFT JOIN
+    @Query("SELECT h FROM OrderStatusHistory h LEFT JOIN FETCH h.changedBy WHERE h.order = :order ORDER BY h.changedAt DESC")
     List<OrderStatusHistory> findByOrderWithChangedByOrderByChangedAtDesc(@Param("order") Order order);
 }

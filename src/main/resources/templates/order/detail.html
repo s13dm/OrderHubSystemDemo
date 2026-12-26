@@ -190,7 +190,8 @@
                 <span class="status-badge" th:classappend="'status-' + ${h.toStatus.name()}" th:text="${h.toStatus.label}"></span>
             </div>
             <div class="history-meta">
-                <div class="who" th:text="${h.changedBy.username}"></div>
+                <!-- order-expiry-20261226: 변경자가 없으면 만료 작업이 취소한 것 -->
+                <div class="who" th:text="${h.changedBy != null ? h.changedBy.username : '시스템 (결제 기한 만료)'}"></div>
                 <div th:text="${#temporals.format(h.changedAt, 'yyyy-MM-dd HH:mm:ss')}"></div>
             </div>
         </div>

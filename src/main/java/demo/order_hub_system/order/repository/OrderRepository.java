@@ -13,6 +13,7 @@ import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Limit;
 
 /**
  * 주문 DB 접근을 담당하는 Repository 인터페이스
@@ -37,6 +38,12 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from Order o where o.id = :id")
     Optional<Order> findByIdForUpdate(@Param("id") Long id);
+
+    // order-expiry-20261226: 만료 후보. 결제가 있는데 대기중인 옛 불일치 데이터는 취소하면 안 되므로 뺀다
+    @Query("select o.id from Order o where o.status = :status and o.createdAt < :cutoff " +
+            "and not exists (select p.id from Payment p where p.order = o) order by o.createdAt")
+    List<Long> findUnpaidIdsCreatedBefore(@Param("status") OrderStatus status,
+                                          @Param("cutoff") LocalDateTime cutoff, Limit limit);
 
     /**
      * 특정 사용자의 주문 목록을 최신순으로 조회

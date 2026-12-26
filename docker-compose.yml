@@ -54,6 +54,8 @@ services:
       SPRING_JPA_HIBERNATE_DDL_AUTO: validate
       # observability-metrics-20261226: 컨테이너 네트워크의 Prometheus가 읽을 수 있게 연다. 9091은 호스트에 매핑하지 않는다
       MANAGEMENT_SERVER_ADDRESS: 0.0.0.0
+      # order-expiry-20261226: 켜려면 ORDER_EXPIRY_ENABLED=true docker compose up --build
+      ORDER_EXPIRY_ENABLED: ${ORDER_EXPIRY_ENABLED:-false}
     restart: on-failure   # 혹시 DB 연결 타이밍 문제로 한 번 실패해도 자동 재시도
 
   # ── 관측성 (선택) ────────────────────────────────────────────

@@ -1,0 +1,8 @@
+# observability-metrics-20261226
+global:
+  scrape_interval: 5s
+scrape_configs:
+  - job_name: order-hub
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['app:9091']

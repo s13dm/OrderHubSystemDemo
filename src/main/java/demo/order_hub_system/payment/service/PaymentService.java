@@ -1,5 +1,6 @@
 package demo.order_hub_system.payment.service;
 
+import demo.order_hub_system.common.metrics.BusinessMetrics;
 import demo.order_hub_system.common.exception.ResourceNotFoundException;
 import demo.order_hub_system.order.entity.Order;
 import demo.order_hub_system.order.entity.OrderStatus;
@@ -42,6 +43,7 @@ public class PaymentService {
     private final PaymentWriter paymentWriter; // INSERT를 REQUIRES_NEW로 분리한 전용 빈
     private final OrderService orderService;   // 주문 조회(접근 제어 포함)/완료 처리 위임
     private final UserRepository userRepository;
+    private final BusinessMetrics businessMetrics;
 
     /**
      * 주문 결제를 승인 처리한다 (항상 승인 성공으로 시뮬레이션)
@@ -57,6 +59,16 @@ public class PaymentService {
     //   저장 트랜잭션이 하나를 더 요청해, 풀 크기만큼 동시 결제가 오면 모두 멈출 수 있었다.
     //   원자성이 필요한 구간(저장+완료)은 PaymentWriter의 트랜잭션 하나에 모여 있다.
     public Payment approve(Long orderId, String idempotencyKey, String username) {
+        // observability-metrics-20261226: 업무 규칙으로 거부된 요청을 한곳에서 센다
+        try {
+            return process(orderId, idempotencyKey, username);
+        } catch (IllegalStateException e) {
+            businessMetrics.paymentRejected();
+            throw e;
+        }
+    }
+
+    private Payment process(Long orderId, String idempotencyKey, String username) {
         if (idempotencyKey == null || !IDEMPOTENCY_KEY.matcher(idempotencyKey).matches()) {
             throw new IllegalStateException("잘못된 결제 요청입니다. 페이지를 새로고침한 뒤 다시 시도해 주세요");
         }
@@ -73,6 +85,7 @@ public class PaymentService {
             if (!alreadyProcessed.get().isForOrder(orderId)) {
                 throw new IllegalStateException(PaymentWriter.KEY_USED_FOR_OTHER_ORDER);
             }
+            businessMetrics.paymentReplayed();
             return alreadyProcessed.get();
         }
 
@@ -99,6 +112,7 @@ public class PaymentService {
             // payment-concurrency-hardening-20261226: 둘 다 아니면 다른 제약 오류이므로 숨기지 않고 그대로 올린다
             Optional<Payment> sameKey = paymentWriter.findByIdempotencyKey(idempotencyKey, orderId);
             if (sameKey.isPresent()) {
+                businessMetrics.paymentReplayed();
                 return sameKey.get();
             }
             if (paymentRepository.findByOrder(order).isPresent()) {

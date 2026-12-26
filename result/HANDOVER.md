@@ -683,6 +683,13 @@ src/main/java/demo/order_hub_system/
 - 개념: `study/study_unpaid-order-expiry.md`, 과정: `process/process_unpaid-order-expiry-setup.md`
 - ⚠️ #78 브랜치 위에 쌓았다. **#76 → #77 → #78 → 이 PR 순서로 머지**
 
+**34단계 — 2026-12-26 PR #75~#79 머지 완료 (문서만)**
+
+- 사용자가 직접 머지. 합쳐진 `main`(`174897c`)에서 194건 통과, 브랜치에만 남은 커밋 없음. 로컬 작업 브랜치 4개 삭제(원격은 그대로)
+- 29~33단계에 적힌 "머지 순서" 주의는 해소됨
+- `result/STATUS.md`를 33단계까지 반영 (브랜치 `status-update-20261226`)
+- 다음에 앱을 실행하면 로컬 `orderdb`에 V2 마이그레이션이 적용된다
+
 ---
 
 ## 9. 남은 과제 / 알려진 이슈

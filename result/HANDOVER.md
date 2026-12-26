@@ -664,6 +664,13 @@ src/main/java/demo/order_hub_system/
 - 개념: `study/study_observability-metrics.md`, 과정: `process/process_observability-metrics-setup.md`
 - ⚠️ 29→30→31 순서로 쌓은 브랜치다. **#76 → #77 → 관측성 PR 순으로 머지**할 것
 
+**32단계 — 2026-12-26 세션 인계 (코드 변경 없음)**
+
+- **PR 상태**: #76(CI)·#77(결제 안정성)·#78(관측성) 모두 열림, CI 통과, 충돌 없음. **머지는 사용자가 직접** 한다(#76 → #77 → #78, merge commit — 쌓은 브랜치라 squash는 피할 것)
+- #75(STATUS.md 정리)도 열려 있다. `result/STATUS.md`는 충돌을 피하려고 29~31단계를 반영하지 않았다
+- **구성도**: `result/architecture.png`/`.svg`(시스템 구성 + 개발 흐름·주문 상태·결제 순서). 사용자 요청으로 **커밋하지 않고 로컬에만** 둔다
+- 그 전 세션 정리: main 반영이 확인된 로컬 브랜치 14개 삭제(원격은 그대로)
+
 ---
 
 ## 9. 남은 과제 / 알려진 이슈

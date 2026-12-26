@@ -249,6 +249,26 @@ public class OrderService {
     }
 
     /**
+     * 결제 기한이 지난 주문 한 건을 시스템 권한으로 취소한다.
+     * order-expiry-20261226: 행을 잠근 뒤 상태를 다시 확인하므로, 그 사이 결제·취소됐거나
+     * 다른 서버가 먼저 처리한 주문은 건너뛴다.
+     *
+     * @return 이 호출이 취소했으면 true
+     */
+    @Transactional
+    public boolean expire(Long id, LocalDateTime cutoff) {
+        Order order = findOrderForUpdate(id);
+        if (order.getStatus() != OrderStatus.PENDING || !order.getCreatedAt().isBefore(cutoff)) {
+            return false;
+        }
+        order.setStatus(OrderStatus.CANCELLED);
+        recordStatusHistory(order, OrderStatus.PENDING, OrderStatus.CANCELLED, null);
+        productService.increaseStock(order.getProduct().getId(), order.getQuantity());
+        businessMetrics.orderExpired();
+        return true;
+    }
+
+    /**
      * 결제 승인 후 주문을 완료 처리 (PaymentService가 호출)
      *
      * 상태 전이 자체는 OrderService가 책임진다 - "주문 상태를 누가 어떻게 바꿀 수 있는가"라는
@@ -290,7 +310,7 @@ public class OrderService {
      * @param order      대상 주문
      * @param fromStatus 변경 전 상태 (최초 생성 시에는 null)
      * @param toStatus   변경 후 상태
-     * @param changedBy  이 변경을 수행한 사용자
+     * @param changedBy  이 변경을 수행한 사용자 (시스템 처리면 null)
      */
     private void recordStatusHistory(Order order, OrderStatus fromStatus, OrderStatus toStatus, User changedBy) {
         OrderStatusHistory history = OrderStatusHistory.builder()

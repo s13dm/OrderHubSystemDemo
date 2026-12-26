@@ -64,3 +64,11 @@ management:
       # 응답 시간 p95를 계산할 수 있게 히스토그램을 남긴다
       percentiles-histogram:
         "[http.server.requests]": true
+
+# order-expiry-20261226: 결제하지 않은 대기중 주문을 자동 취소하고 재고를 돌려놓는다.
+#   기존 데이터를 바꾸는 기능이라 기본은 꺼짐. 켜면 ttl이 지난 대기중 주문이 모두 취소된다.
+order:
+  expiry:
+    enabled: ${ORDER_EXPIRY_ENABLED:false}
+    ttl: 30m
+    check-interval: 1m

@@ -314,7 +314,10 @@ src/main/java/demo/order_hub_system/
 - **`OrderDetailStatusSelectTest`**
   - 검증 내용: PENDING 주문은 상태 변경 select가 렌더링되고, COMPLETED/CANCELLED 주문은 select 대신 안내 문구만 보임
   - 방식: MockMvc + `@MockitoBean OrderService`/`PaymentService`
-- 전체 테스트: 184건 (2026-12-26 기준, 모두 통과)
+- **`OrderExpiryTest` / `OrderExpiryHistoryViewTest` / `OrderExpirySchedulerTest` / `OrderExpiryConfigTest`**
+  - 검증 내용: 만료 대상 조건, 결제·중복 실행 경합, 실패 격리, 시스템 이력 표시, 주기 실행, 기본 꺼짐
+  - 방식: SpringBootTest + H2 (경합은 실제 스레드)
+- 전체 테스트: 194건 (2026-12-26 기준, 모두 통과)
 
 **프론트(`front/`) 테스트** — `front/`가 2026-11-08에 제거되어 더 이상 없다 (`client.test.ts`, `fieldErrors.test.ts` 등 Vitest 테스트 포함). 과거 기록은 8장·`process/process_20260927_9.md` 참고
 
@@ -664,6 +667,22 @@ src/main/java/demo/order_hub_system/
 - 개념: `study/study_observability-metrics.md`, 과정: `process/process_observability-metrics-setup.md`
 - ⚠️ 29→30→31 순서로 쌓은 브랜치다. **#76 → #77 → 관측성 PR 순으로 머지**할 것
 
+**32단계 — 2026-12-26 세션 인계 (코드 변경 없음)**
+
+- **PR 상태**: #76(CI)·#77(결제 안정성)·#78(관측성) 모두 열림, CI 통과, 충돌 없음. **머지는 사용자가 직접** 한다(#76 → #77 → #78, merge commit — 쌓은 브랜치라 squash는 피할 것)
+- #75(STATUS.md 정리)도 열려 있다. `result/STATUS.md`는 충돌을 피하려고 29~31단계를 반영하지 않았다
+- **구성도**: `result/architecture.png`/`.svg`(시스템 구성 + 개발 흐름·주문 상태·결제 순서). 사용자 요청으로 **커밋하지 않고 로컬에만** 둔다
+- 그 전 세션 정리: main 반영이 확인된 로컬 브랜치 14개 삭제(원격은 그대로)
+
+**33단계 — 2026-12-26 미결제 주문 만료 (브랜치 `order-expiry-20261226`)**
+
+- 기한(30분)이 지난 결제 없는 대기중 주문을 취소하고 재고를 반환. **기본 꺼짐**(`ORDER_EXPIRY_ENABLED=true`로 켬)
+- 주문마다 별도 트랜잭션 + 행 잠금 + 상태 재확인 → 결제·중복 실행과 겹쳐도 한 번만 처리
+- V2 마이그레이션: `order_status_history.changed_by` NULL 허용(시스템 처리), `orders(status, created_at)` 인덱스. **이 브랜치를 실행하면 로컬 `orderdb`에 적용된다**
+- 전체 194건 통과, 실제 MySQL 확인용 스키마에서 관련 15건 통과. Docker 실행·부하 테스트는 안 함
+- 개념: `study/study_unpaid-order-expiry.md`, 과정: `process/process_unpaid-order-expiry-setup.md`
+- ⚠️ #78 브랜치 위에 쌓았다. **#76 → #77 → #78 → 이 PR 순서로 머지**
+
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -694,7 +713,9 @@ src/main/java/demo/order_hub_system/
 - [x] ~~관측성(Actuator·Prometheus·Grafana)~~ — 31단계
 - [ ] **사용자 PC에서 확인**: `docker compose --profile monitoring up --build` → Grafana(localhost:3000) 대시보드
 - [ ] CI 후속: 브랜치 보호 규칙(저장소 설정, 사용자 몫), Testcontainers MySQL
-- [ ] 다음 학습 과제 후보: 낙관적 락 부하 테스트를 지표와 함께 실행, 재고 예약+만료 스케줄러, 결제 실패·외부 PG 장애 재현
+- [x] ~~재고 예약+만료 스케줄러~~ — 33단계
+- [ ] 만료 후속: 화면에 결제 기한 표시, 기능을 켜기 전에 기존 대기중 주문 확인, 서버가 많아지면 `SKIP LOCKED`/분산 락 검토
+- [ ] 다음 학습 과제 후보: 낙관적 락 부하 테스트를 지표와 함께 실행(2026-10-04 사용자 요청으로 보류 중), 결제 실패·외부 PG 장애 재현, Outbox
 - [ ] 학습 방식(10단계)에 따라 과제마다 **실패 시나리오 체크리스트와 가설**을 먼저 작성하고, 관측성은 다음 과제 이후 도입해 낙관적 락 충돌률 측정과 연결한다.
 - [ ] 재고 예약 과제를 선택하면 예약 만료와 주문 취소가 동시에 실행되는 경쟁 조건, 여러 서버에서 스케줄러가 중복 실행되는 문제까지 단계적으로 검증한다.
 - [ ] Outbox 과제를 선택하면 DB 커밋과 이벤트 발행의 불일치, At-least-once 전달, 소비자 중복 처리와 재시도/DLQ를 학습 대상으로 삼는다.

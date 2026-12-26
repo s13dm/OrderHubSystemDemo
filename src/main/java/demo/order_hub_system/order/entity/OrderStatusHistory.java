@@ -57,9 +57,10 @@ public class OrderStatusHistory {
      *   - 주문 생성 시: 주문한 본인
      *   - 상태 변경 시: 관리자 (OrderService에서 ADMIN만 허용)
      *   - 취소 시: 본인 또는 관리자
+     *   - 결제 기한 만료 취소 시: null = 시스템 (order-expiry-20261226)
      */
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "changed_by", nullable = false)
+    @JoinColumn(name = "changed_by")
     private User changedBy;
 
     @Column(nullable = false, updatable = false)

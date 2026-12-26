@@ -57,7 +57,7 @@ public record OrderDetailResponse(
                 h.getFromStatus() == null ? null : h.getFromStatus().getLabel(),
                 h.getToStatus().name(),
                 h.getToStatus().getLabel(),
-                h.getChangedBy().getUsername(),
+                h.getChangedBy() == null ? null : h.getChangedBy().getUsername(), // order-expiry-20261226: 시스템 처리는 null
                 h.getChangedAt());
     }
 }

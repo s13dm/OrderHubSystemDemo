@@ -24,25 +24,25 @@ import static org.assertj.core.api.Assertions.assertThat;
  * payment-concurrency-hardening-20261226: 결제 동시성 테스트 공통 픽스처.
  * 여러 스레드가 커밋된 데이터를 봐야 하므로 트랜잭션을 걸지 않고, 만든 데이터는 테스트 끝에 직접 지운다.
  */
-abstract class PaymentFixture {
+public abstract class PaymentFixture {
 
     @Autowired
-    UserRepository userRepository;
+    protected UserRepository userRepository;
     @Autowired
-    ProductRepository productRepository;
+    protected ProductRepository productRepository;
     @Autowired
-    OrderRepository orderRepository;
+    protected OrderRepository orderRepository;
     @Autowired
-    OrderStatusHistoryRepository orderStatusHistoryRepository;
+    protected OrderStatusHistoryRepository orderStatusHistoryRepository;
     @Autowired
-    PaymentRepository paymentRepository;
+    protected PaymentRepository paymentRepository;
 
     private long orderCountBefore;
-    final List<Long> orderIds = new ArrayList<>();
-    Long userId;
-    Long productId;
-    Long orderId;
-    String username;
+    protected final List<Long> orderIds = new ArrayList<>();
+    protected Long userId;
+    protected Long productId;
+    protected Long orderId;
+    protected String username;
 
     @BeforeEach
     void createFixture() {
@@ -64,7 +64,7 @@ abstract class PaymentFixture {
         orderId = newOrder();
     }
 
-    Long newOrder() {
+    protected Long newOrder() {
         Product product = productRepository.findById(productId).orElseThrow();
         Long id = orderRepository.saveAndFlush(Order.builder()
                 .user(userRepository.findById(userId).orElseThrow())
@@ -91,15 +91,15 @@ abstract class PaymentFixture {
         assertThat(orderRepository.count()).as("이 테스트가 남긴 주문이 없어야 한다").isEqualTo(orderCountBefore);
     }
 
-    OrderStatus status(Long id) {
+    protected OrderStatus status(Long id) {
         return orderRepository.findById(id).orElseThrow().getStatus();
     }
 
-    boolean hasPayment(Long id) {
+    protected boolean hasPayment(Long id) {
         return paymentRepository.findByOrder(orderRepository.findById(id).orElseThrow()).isPresent();
     }
 
-    int stock() {
+    protected int stock() {
         return productRepository.findById(productId).orElseThrow().getStockQuantity();
     }
 }

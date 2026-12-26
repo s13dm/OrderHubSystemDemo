@@ -31,6 +31,11 @@ public class BusinessMetrics {
         });
     }
 
+    // order-expiry-20261226: 사용자 취소와 구분해 만료로 취소된 건수를 센다
+    public void orderExpired() {
+        afterCommit(() -> registry.counter("orders.expired").increment());
+    }
+
     public void paymentApproved() {
         afterCommit(() -> payment("approved"));
     }

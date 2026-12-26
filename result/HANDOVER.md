@@ -4,7 +4,7 @@
 > 지금까지의 기능 구현 · 학습 문서(`study/`) · 작업 기록(`process/`) · 남은 과제를 한 곳에 요약한 문서입니다.
 > 자세한 내용은 각 섹션에 적힌 원본 문서를 참고하세요.
 >
-> 작성일: 2026-09-27 (최종 갱신: 2026-12-24)
+> 작성일: 2026-09-27 (최종 갱신: 2026-12-26)
 
 ---
 
@@ -314,7 +314,7 @@ src/main/java/demo/order_hub_system/
 - **`OrderDetailStatusSelectTest`**
   - 검증 내용: PENDING 주문은 상태 변경 select가 렌더링되고, COMPLETED/CANCELLED 주문은 select 대신 안내 문구만 보임
   - 방식: MockMvc + `@MockitoBean OrderService`/`PaymentService`
-- 전체 테스트: 166건 (2026-12-19 기준, 모두 통과)
+- 전체 테스트: 184건 (2026-12-26 기준, 모두 통과)
 
 **프론트(`front/`) 테스트** — `front/`가 2026-11-08에 제거되어 더 이상 없다 (`client.test.ts`, `fieldErrors.test.ts` 등 Vitest 테스트 포함). 과거 기록은 8장·`process/process_20260927_9.md` 참고
 
@@ -645,6 +645,25 @@ src/main/java/demo/order_hub_system/
 - 이로써 HANDOVER 9장의 "Flyway MySQL 실검증" 과제(① 빈 DB ② 기존 DB baseline+validate 통과) **양쪽 모두 완료**
 - 코드 변경 없음(검증 + 문서만). 개념: `study/study_flyway-schema-migration.md` §6-2(신규)·§8, 과정: `process/process_flyway-baseline-setup.md` 6장(신규)
 
+**29단계 — 2026-12-26 GitHub Actions CI (브랜치 `ci-github-actions-20261226`, PR #76)**
+
+- PR·`main` push마다 JDK 17에서 `./gradlew test`, 실패 시 리포트 업로드. PR #76에서 통과 확인
+- 테스트가 H2라 **MySQL 고유 동작은 CI가 검증하지 않는다**
+- 개념: `study/study_github-actions-ci.md`, 과정: `process/process_github-actions-ci-setup.md`
+
+**30단계 — 2026-12-26 결제 안정성 (브랜치 `payment-concurrency-hardening-20261226`, PR #77)**
+
+- 결제 요청당 커넥션 2개 → 1개(`approve()`의 바깥 트랜잭션 제거), 결제·취소·관리자 상태 변경이 주문 행을 `FOR UPDATE`로 잠금, 멱등성 키 형식 검증, 원인 불명 제약 위반을 숨기지 않음
+- H2 전체 테스트 + 실제 MySQL(확인용 스키마) 결제 테스트 통과. 부하 테스트는 미실행
+- 개념: `study/study_payment-lock-and-connection-usage.md`, 과정: `process/process_payment-concurrency-hardening.md`
+
+**31단계 — 2026-12-26 관측성 (브랜치 `observability-metrics-20261226`)**
+
+- Actuator + Prometheus 지표를 관리 포트 9091(기본 127.0.0.1)로 분리, 업무 지표 4종, `docker compose --profile monitoring`에 Prometheus·Grafana(대시보드 8패널)
+- **Prometheus·Grafana 컨테이너는 실행해 보지 않았다** (앱의 지표 출력과 compose 설정 문법만 확인)
+- 개념: `study/study_observability-metrics.md`, 과정: `process/process_observability-metrics-setup.md`
+- ⚠️ 29→30→31 순서로 쌓은 브랜치다. **#76 → #77 → 관측성 PR 순으로 머지**할 것
+
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -662,17 +681,20 @@ src/main/java/demo/order_hub_system/
 - [x] ~~기존 실패 테스트 `DashboardApiControllerTest`(관리자 통계 간헐 실패)~~ — 17단계에서 해결 (원인: `PaymentIdempotencyConcurrencyTest`가 커밋한 주문을 정리하지 않음. `study/study_flaky-test-shared-db-leak-and-class-order.md`)
 - [ ] "DB 전체 개수"를 단언하는 다른 테스트가 있는지 점검 (현재는 대시보드 관리자 테스트만 확인). `@Transactional` 없이 커밋하는 새 테스트는 정리 + 개수 확인 패턴을 따를 것
 - [ ] **프로젝트 폴더가 `~/Documents`(iCloud 동기화 대상)에 있어 `build/`에 `… 2.class` 같은 복사본이 생겨 테스트가 아예 실행되지 않을 수 있다** (추정 원인: 동기화 충돌 복사본, 주체는 미확인). 임시 대응: 복사본 삭제 또는 `/tmp` 등에서 검증. 근본 대응: 폴더를 동기화 밖으로 이동하거나 `build/` 제외
-- [x] ~~주문 상태 머신 전체 전이표~~ — 23단계에서 `OrderStatus` 전이표로 완료. ~~브라우저에서 select가 실제로 줄어드는지~~ — 26단계에서 렌더링 테스트로 확인(종료 상태는 select 자체를 숨기도록 수정). 남은 것: 결제와 취소의 동시 경합 재현 테스트, 전이 규칙이 늘면 경로별 허용 표 검토 (`study/study_order-status-transition-table-in-enum.md` 6장)
+- [x] ~~주문 상태 머신 전체 전이표~~ — 23단계에서 `OrderStatus` 전이표로 완료. ~~브라우저에서 select가 실제로 줄어드는지~~ — 26단계에서 렌더링 테스트로 확인(종료 상태는 select 자체를 숨기도록 수정). 남은 것: 결제·취소 경합 테스트는 30단계에서 추가. 전이 규칙이 늘면 경로별 허용 표 검토 (`study/study_order-status-transition-table-in-enum.md` 6장)
 - [ ] 낙관적 락 충돌 처리는 **안내 메시지만** 적용됨. 충돌 빈도 측정 도구(`loadtest/order_concurrency_test.js`)는 준비되었으나 **사용자 요청으로 실행 보류 중**(2026-10-04) — 재개 시 충돌률을 보고 자동 재시도(새 트랜잭션·멱등성 고려) 또는 비관적 락(`findByIdForUpdate`) 전환 여부를 판단 (`study/study_20260927.md` §4, `study/study_optimistic-lock-db-mechanism.md`, `process/process_order-conflict-load-test.md`)
 
 **백엔드·인프라 학습 로드맵 (2026-10-27 논의, 11단계에서 결제+멱등성 구현 완료)**
 - [x] ~~결제 승인 시뮬레이션 + 멱등성~~ — 11단계에서 구현 완료 (`payment` 도메인, DB unique 제약 + REQUIRES_NEW, 테스트 9건)
-- [ ] 결제 멱등성 후속 허점(`study/study_payment-and-order-completion-atomicity.md` 6장): ① ~~키를 사용자·주문에 묶고 권한 검사를 early return 앞으로 이동~~ — 19단계에서 해결(동시 재조회 경로의 불일치 분기는 미테스트) ② `REQUIRES_NEW`가 요청당 커넥션 2개를 잡음(풀 크기만큼 동시 요청 시 교착 가능, 부하 테스트로 확인 필요) ③ `DataIntegrityViolationException` catch가 넓음 + 키 길이/형식 검증 없음 ④ 안쪽 트랜잭션에서 주문 상태를 재검사하지 않아 취소와 경합 가능 ⑤ 이미 생긴 "결제 있음 + 주문 PENDING" 데이터가 있다면 복구 안 됨
+- [ ] 결제 후속: ①②③④ 해결(19·23·30단계). 남은 것: ⑤ 이미 생긴 "결제 있음 + 주문 PENDING" 데이터 복구, 주문 잠금 대기 초과 시 안내, 동시 결제 부하 테스트
 - [ ] 결제 승인은 **항상 성공**하도록 단순화했다. 승인 실패/재시도/외부 PG 장애 재현(로드맵 6번)은 아직 구현 전 — 이걸 하려면 `Payment`에 상태(enum)를 다시 도입해야 한다
 - [x] ~~Flyway 기반 스키마 관리~~ — 22단계에서 도입(H2 검증), 27·28단계에서 MySQL 실검증까지 완료
 - [x] ~~Flyway MySQL 실검증(사용자 PC)~~ — ① 빈 DB V1 실행(27·28단계) ② 기존 `orderdb` baseline+validate 통과(28단계, 2026-12-24) 둘 다 확인. 27단계에서는 뒤처진 볼륨이라 validate가 불일치를 잡아내는 경로만 확인했었음
 - [ ] Flyway 후속: 연습용 V2 마이그레이션, 이미 적용된 V1 수정 시 체크섬 오류 관찰, Testcontainers MySQL 테스트(C안), enum을 `ENUM` 대신 VARCHAR로 바꿀지 판단
-- [ ] 다음 학습 과제를 선택한다. 권장 후보는 **관측성(Actuator·Prometheus·Grafana)** 이다.
+- [x] ~~관측성(Actuator·Prometheus·Grafana)~~ — 31단계
+- [ ] **사용자 PC에서 확인**: `docker compose --profile monitoring up --build` → Grafana(localhost:3000) 대시보드
+- [ ] CI 후속: 브랜치 보호 규칙(저장소 설정, 사용자 몫), Testcontainers MySQL
+- [ ] 다음 학습 과제 후보: 낙관적 락 부하 테스트를 지표와 함께 실행, 재고 예약+만료 스케줄러, 결제 실패·외부 PG 장애 재현
 - [ ] 학습 방식(10단계)에 따라 과제마다 **실패 시나리오 체크리스트와 가설**을 먼저 작성하고, 관측성은 다음 과제 이후 도입해 낙관적 락 충돌률 측정과 연결한다.
 - [ ] 재고 예약 과제를 선택하면 예약 만료와 주문 취소가 동시에 실행되는 경쟁 조건, 여러 서버에서 스케줄러가 중복 실행되는 문제까지 단계적으로 검증한다.
 - [ ] Outbox 과제를 선택하면 DB 커밋과 이벤트 발행의 불일치, At-least-once 전달, 소비자 중복 처리와 재시도/DLQ를 학습 대상으로 삼는다.

@@ -5,6 +5,8 @@ import demo.order_hub_system.order.entity.Order;
 import demo.order_hub_system.order.entity.OrderStatus;
 import demo.order_hub_system.order.service.OrderService;
 import demo.order_hub_system.payment.entity.Payment;
+import demo.order_hub_system.payment.entity.PaymentStatus;
+import demo.order_hub_system.payment.gateway.PaymentGateway;
 import demo.order_hub_system.payment.repository.PaymentRepository;
 import demo.order_hub_system.user.entity.User;
 import demo.order_hub_system.user.repository.UserRepository;
@@ -47,6 +49,8 @@ class PaymentServiceTest {
     private OrderService orderService;
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private PaymentGateway paymentGateway;
 
     @Mock
     private BusinessMetrics businessMetrics;
@@ -81,14 +85,14 @@ class PaymentServiceTest {
         when(paymentRepository.findByIdempotencyKey("key-2")).thenReturn(Optional.empty());
         when(orderService.getOrder(10L, "user1")).thenReturn(order);
         when(userRepository.findByUsername("user1")).thenReturn(Optional.of(user));
-        when(paymentRepository.findByOrder(order))
+        when(paymentRepository.findByOrderAndStatusNot(order, PaymentStatus.FAILED))
                 .thenReturn(Optional.of(Payment.builder().id(999L).build())); // 다른 키로 이미 결제됨
 
         assertThatThrownBy(() -> paymentService.approve(10L, "key-2", "user1"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("이미 결제된 주문입니다");
 
-        verify(paymentWriter, never()).insertAndCompleteOrder(any(), any(), any());
+        verify(paymentWriter, never()).reserve(any(), any(), any());
         verify(orderService, never()).completeAfterPayment(any(), any());
     }
 
@@ -100,13 +104,13 @@ class PaymentServiceTest {
         when(paymentRepository.findByIdempotencyKey("key-3")).thenReturn(Optional.empty());
         when(orderService.getOrder(10L, "user1")).thenReturn(order);
         when(userRepository.findByUsername("user1")).thenReturn(Optional.of(user));
-        when(paymentRepository.findByOrder(order)).thenReturn(Optional.empty());
+        when(paymentRepository.findByOrderAndStatusNot(order, PaymentStatus.FAILED)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> paymentService.approve(10L, "key-3", "user1"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("취소된 주문은 결제할 수 없습니다");
 
-        verify(paymentWriter, never()).insertAndCompleteOrder(any(), any(), any());
+        verify(paymentWriter, never()).reserve(any(), any(), any());
     }
 
     @Test
@@ -117,7 +121,7 @@ class PaymentServiceTest {
         when(paymentRepository.findByIdempotencyKey("key-4")).thenReturn(Optional.empty());
         when(orderService.getOrder(10L, "user1")).thenReturn(order);
         when(userRepository.findByUsername("user1")).thenReturn(Optional.of(user));
-        when(paymentRepository.findByOrder(order)).thenReturn(Optional.empty());
+        when(paymentRepository.findByOrderAndStatusNot(order, PaymentStatus.FAILED)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> paymentService.approve(10L, "key-4", "user1"))
                 .isInstanceOf(IllegalStateException.class)
@@ -125,22 +129,26 @@ class PaymentServiceTest {
     }
 
     @Test
-    void newPayment_savesAndCompletesOrder() {
+    void newPayment_reservesThenChargesThenSettles() {
         User user = user(1L, "user1");
         Order order = order(10L, user, OrderStatus.PENDING);
-        Payment saved = Payment.builder().id(200L).idempotencyKey("key-5").build();
+        BigDecimal amount = BigDecimal.valueOf(1000);
+        Payment pending = Payment.builder().id(200L).idempotencyKey("key-5").amount(amount).build();
+        Payment settled = Payment.builder().id(200L).idempotencyKey("key-5").build();
 
         when(paymentRepository.findByIdempotencyKey("key-5")).thenReturn(Optional.empty());
         when(orderService.getOrder(10L, "user1")).thenReturn(order);
         when(userRepository.findByUsername("user1")).thenReturn(Optional.of(user));
-        when(paymentRepository.findByOrder(order)).thenReturn(Optional.empty());
-        when(paymentWriter.insertAndCompleteOrder(eq(10L), eq("key-5"), eq(user))).thenReturn(saved);
+        when(paymentRepository.findByOrderAndStatusNot(order, PaymentStatus.FAILED)).thenReturn(Optional.empty());
+        when(paymentWriter.reserve(eq(10L), eq("key-5"), eq(user)))
+                .thenReturn(new PaymentWriter.Reservation(pending, true));
+        when(paymentGateway.charge("key-5", amount)).thenReturn(PaymentGateway.Result.APPROVED);
+        when(paymentWriter.settle(10L, 200L, PaymentGateway.Result.APPROVED)).thenReturn(settled);
 
         Payment result = paymentService.approve(10L, "key-5", "user1");
 
-        // fix-payment-order-consistency-20261109: 주문 완료 처리는 결제 저장과 같은 트랜잭션(PaymentWriter) 안에서 일어난다.
-        //   서비스가 따로 호출하면 다시 "결제만 커밋된" 틈이 생기므로 호출하지 않는 것을 고정한다.
-        assertThat(result).isSameAs(saved);
+        // fix-payment-order-consistency-20261109: 주문 완료는 PaymentWriter의 트랜잭션 안에서만 한다
+        assertThat(result).isSameAs(settled);
         verify(orderService, never()).completeAfterPayment(any(), any());
     }
 
@@ -174,8 +182,8 @@ class PaymentServiceTest {
         when(orderService.getOrder(10L, "user1")).thenReturn(order);
         when(userRepository.findByUsername("user1")).thenReturn(Optional.of(user));
         when(paymentRepository.findByIdempotencyKey("key-6")).thenReturn(Optional.empty());
-        when(paymentRepository.findByOrder(order)).thenReturn(Optional.empty());
-        when(paymentWriter.insertAndCompleteOrder(10L, "key-6", user)).thenThrow(failure);
+        when(paymentRepository.findByOrderAndStatusNot(order, PaymentStatus.FAILED)).thenReturn(Optional.empty());
+        when(paymentWriter.reserve(10L, "key-6", user)).thenThrow(failure);
         when(paymentWriter.findByIdempotencyKey("key-6", 10L)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> paymentService.approve(10L, "key-6", "user1")).isSameAs(failure);

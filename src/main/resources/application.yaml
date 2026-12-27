@@ -72,3 +72,13 @@ order:
     enabled: ${ORDER_EXPIRY_ENABLED:false}
     ttl: 30m
     check-interval: 1m
+
+# payment-gateway-failure-20261227: 가짜 PG의 동작과 결과 확인 작업.
+#   mode: approve | decline | timeout-after-approval | timeout-before-request
+payment:
+  gateway:
+    mode: ${PAYMENT_GATEWAY_MODE:approve}
+  reconcile:
+    enabled: true
+    older-than: 1m
+    check-interval: 30s

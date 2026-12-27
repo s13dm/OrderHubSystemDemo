@@ -6,6 +6,7 @@ import demo.order_hub_system.order.repository.OrderRepository;
 import demo.order_hub_system.order.repository.OrderStatusHistoryRepository;
 import demo.order_hub_system.order.service.OrderService;
 import demo.order_hub_system.payment.entity.Payment;
+import demo.order_hub_system.payment.entity.PaymentStatus;
 import demo.order_hub_system.payment.repository.PaymentRepository;
 import demo.order_hub_system.product.entity.Product;
 import demo.order_hub_system.product.repository.ProductRepository;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -46,6 +48,8 @@ class PaymentCancelRaceTest extends PaymentFixture {
 
     @Autowired
     private PaymentService paymentService;
+    @Autowired
+    private TransactionTemplate transactionTemplate;
     @MockitoSpyBean
     private OrderService orderService;
     @MockitoSpyBean
@@ -120,5 +124,46 @@ class PaymentCancelRaceTest extends PaymentFixture {
         first.get(5, TimeUnit.SECONDS);
         assertThat(hasPayment(otherOrderId)).isFalse();
         assertThat(status(otherOrderId)).isEqualTo(OrderStatus.PENDING);
+    }
+
+    /**
+     * payment-gateway-failure-20261227: PENDING 결제가 커밋되는 순간과 겹친 취소.
+     * MySQL(REPEATABLE READ)에서는 취소 트랜잭션이 잠금 전에 스냅샷을 잡으므로, PENDING을 일반 SELECT로
+     * 읽으면 놓친다. H2에서는 드러나지 않는다.
+     */
+    @Test
+    @DisplayName("결제를 시작하는 도중에 들어온 취소는 기다렸다가 거부된다")
+    void cancelWhilePaymentIsBeingReserved_isRejected() throws Exception {
+        CountDownLatch locked = new CountDownLatch(1);
+        CompletableFuture<Void> reserving = CompletableFuture.runAsync(() ->
+                transactionTemplate.executeWithoutResult(tx -> {
+                    Order order = orderRepository.findByIdForUpdate(orderId).orElseThrow();
+                    paymentRepository.saveAndFlush(Payment.builder()
+                            .order(order)
+                            .idempotencyKey(UUID.randomUUID().toString())
+                            .amount(order.getTotalPrice())
+                            .approvedBy(userRepository.findById(userId).orElseThrow())
+                            .status(PaymentStatus.PENDING)
+                            .build());
+                    locked.countDown();
+                    pause();
+                }));
+        assertThat(locked.await(5, TimeUnit.SECONDS)).isTrue();
+
+        assertThatThrownBy(() -> orderService.cancel(orderId, username))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("확인 중");
+
+        reserving.get(5, TimeUnit.SECONDS);
+        assertThat(status(orderId)).isEqualTo(OrderStatus.PENDING);
+        assertThat(stock()).isEqualTo(10);
+    }
+
+    private static void pause() {
+        try {
+            Thread.sleep(500);
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

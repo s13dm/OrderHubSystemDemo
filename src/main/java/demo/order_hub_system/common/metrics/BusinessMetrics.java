@@ -49,6 +49,15 @@ public class BusinessMetrics {
         payment("rejected");
     }
 
+    // payment-gateway-failure-20261227: PG 거절 / 결과를 모름
+    public void paymentDeclined() {
+        afterCommit(() -> payment("declined"));
+    }
+
+    public void paymentUnknown() {
+        payment("unknown");
+    }
+
     public void optimisticLockConflict() {
         registry.counter("orders.lock.conflicts").increment();
     }

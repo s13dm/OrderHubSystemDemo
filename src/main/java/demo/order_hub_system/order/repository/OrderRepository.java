@@ -2,6 +2,7 @@ package demo.order_hub_system.order.repository;
 
 import demo.order_hub_system.order.entity.Order;
 import demo.order_hub_system.order.entity.OrderStatus;
+import demo.order_hub_system.payment.entity.Payment;
 import demo.order_hub_system.user.entity.User;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -39,9 +40,18 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("select o from Order o where o.id = :id")
     Optional<Order> findByIdForUpdate(@Param("id") Long id);
 
+    // payment-gateway-failure-20261227: 결과를 모르는 결제. 잠금 조회로 읽어야 한다 -
+    //   MySQL(REPEATABLE READ)의 일반 SELECT는 트랜잭션 초반 스냅샷이라 방금 커밋된 PENDING을 놓칠 수 있다.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Payment p where p.order.id = :orderId " +
+            "and p.status = demo.order_hub_system.payment.entity.PaymentStatus.PENDING")
+    List<Payment> findPendingPaymentsForUpdate(@Param("orderId") Long orderId);
+
     // order-expiry-20261226: 만료 후보. 결제가 있는데 대기중인 옛 불일치 데이터는 취소하면 안 되므로 뺀다
     @Query("select o.id from Order o where o.status = :status and o.createdAt < :cutoff " +
-            "and not exists (select p.id from Payment p where p.order = o) order by o.createdAt")
+            "and not exists (select p.id from Payment p where p.order = o " +
+            // payment-gateway-failure-20261227: 실패한 결제는 돈이 빠지지 않았으므로 만료를 막지 않는다
+            "and p.status <> demo.order_hub_system.payment.entity.PaymentStatus.FAILED) order by o.createdAt")
     List<Long> findUnpaidIdsCreatedBefore(@Param("status") OrderStatus status,
                                           @Param("cutoff") LocalDateTime cutoff, Limit limit);
 

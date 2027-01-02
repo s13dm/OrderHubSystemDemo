@@ -1,6 +1,7 @@
 package demo.order_hub_system.order.controller;
 
 import demo.order_hub_system.payment.entity.Payment;
+import demo.order_hub_system.payment.entity.PaymentStatus;
 import demo.order_hub_system.payment.service.PaymentService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -96,5 +97,20 @@ class OrderControllerPaymentTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/orders/5"))
                 .andExpect(flash().attribute("errorMsg", "접근 권한이 없습니다"));
+    }
+
+    // payment-gateway-failure-20261227: 예외 없이 돌아와도 승인이 아니면 성공으로 안내하지 않는다
+    @Test
+    @WithMockUser(username = "user1", roles = "USER")
+    @DisplayName("PG가 거절하면 에러 Flash 메시지를 전달한다")
+    void approvePayment_declined_redirectsWithErrorMessage() throws Exception {
+        when(paymentService.approve(5L, "declined-key", "user1"))
+                .thenReturn(Payment.builder().id(2L).status(PaymentStatus.FAILED).build());
+
+        mockMvc.perform(post("/orders/5/payments")
+                        .with(csrf())
+                        .param("idempotencyKey", "declined-key"))
+                .andExpect(redirectedUrl("/orders/5"))
+                .andExpect(flash().attribute("errorMsg", "결제가 거절되었습니다. 다시 시도해 주세요"));
     }
 }

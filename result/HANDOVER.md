@@ -109,6 +109,8 @@ git 커밋 순서 기준 (오래된 것 → 최신).
   - 관련 문서: 이 문서 8장 24~26단계
 - **24. Flyway MySQL 실검증 완료 — 빈 DB·기존 DB(baseline+validate) 두 경로 모두 확인**
   - 관련 문서: 이 문서 8장 27~28단계, `study/study_flyway-schema-migration.md` §6-1·§6-2
+- **25. 결제 거절·PG 타임아웃 처리 — `PENDING`/`APPROVED`/`FAILED`, 결과 확인 작업, 확인 중인 주문 보호**
+  - 관련 문서: `study/study_payment-gateway-unknown-result.md`, `process/process_payment-gateway-failure-setup.md`
 
 ---
 
@@ -178,6 +180,10 @@ src/main/java/demo/order_hub_system/
 - **`study/study_payment-approval-idempotency.md`**
   - 주제: **결제 승인 멱등성(Idempotency)**
   - 핵심 내용: "확인 후 생성"의 TOCTOU 레이스 컨디션, 요청 범위(idempotencyKey)/리소스 범위(주문당 결제 1건) DB unique 제약으로 최종 방어, INSERT 실패를 "같은 재시도" vs "진짜 충돌"로 구분해 응답, `REQUIRES_NEW`로 트랜잭션을 분리하는 이유와 self-invocation 함정, 변이 확인으로 `UnexpectedRollbackException` 재현
+
+- **`study/study_payment-gateway-unknown-result.md`**
+  - 주제: **외부 결제의 "모름" 상태**
+  - 핵심 내용: 타임아웃은 실패가 아니다, 기록 먼저 → 트랜잭션 밖 호출 → 확정, 생성 컬럼으로 조건부 unique, REPEATABLE READ에서의 잠금 조회
 
 ### 문서 전반에서 반복되는 핵심 원칙
 
@@ -732,7 +738,8 @@ src/main/java/demo/order_hub_system/
 **백엔드·인프라 학습 로드맵 (2026-10-27 논의, 11단계에서 결제+멱등성 구현 완료)**
 - [x] ~~결제 승인 시뮬레이션 + 멱등성~~ — 11단계에서 구현 완료 (`payment` 도메인, DB unique 제약 + REQUIRES_NEW, 테스트 9건)
 - [ ] 결제 후속: ①②③④ 해결(19·23·30단계). 남은 것: ⑤ 이미 생긴 "결제 있음 + 주문 PENDING" 데이터 복구, 주문 잠금 대기 초과 시 안내, 동시 결제 부하 테스트
-- [ ] 결제 승인은 **항상 성공**하도록 단순화했다. 승인 실패/재시도/외부 PG 장애 재현(로드맵 6번)은 아직 구현 전 — 이걸 하려면 `Payment`에 상태(enum)를 다시 도입해야 한다
+- [x] ~~결제 승인 실패·외부 PG 장애 재현(로드맵 6번)~~ — 35단계
+- [ ] PG 후속: 실패 확정 뒤 승인이 온 경우의 환불 절차, 오래 남은 `PENDING`의 관리자 수동 확정·경보, 실제 PG 연동 시 호출 타임아웃 설정과 웹훅
 - [x] ~~Flyway 기반 스키마 관리~~ — 22단계에서 도입(H2 검증), 27·28단계에서 MySQL 실검증까지 완료
 - [x] ~~Flyway MySQL 실검증(사용자 PC)~~ — ① 빈 DB V1 실행(27·28단계) ② 기존 `orderdb` baseline+validate 통과(28단계, 2026-12-24) 둘 다 확인. 27단계에서는 뒤처진 볼륨이라 validate가 불일치를 잡아내는 경로만 확인했었음
 - [ ] Flyway 후속: 연습용 V2 마이그레이션, 이미 적용된 V1 수정 시 체크섬 오류 관찰, Testcontainers MySQL 테스트(C안), enum을 `ENUM` 대신 VARCHAR로 바꿀지 판단

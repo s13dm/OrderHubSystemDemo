@@ -21,3 +21,8 @@ spring:
         generate_statistics: true
 server:
   port: 0   # 임의의 빈 포트 사용 (webEnvironment=NONE인 테스트에서는 사실상 미사용)
+
+# payment-gateway-failure-20261227: 백그라운드 결과 확인 작업은 테스트에서 끄고 직접 호출해 검증한다
+payment:
+  reconcile:
+    enabled: false

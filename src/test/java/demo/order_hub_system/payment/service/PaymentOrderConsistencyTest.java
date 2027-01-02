@@ -6,6 +6,7 @@ import demo.order_hub_system.order.repository.OrderRepository;
 import demo.order_hub_system.order.repository.OrderStatusHistoryRepository;
 import demo.order_hub_system.order.service.OrderService;
 import demo.order_hub_system.payment.entity.Payment;
+import demo.order_hub_system.payment.entity.PaymentStatus;
 import demo.order_hub_system.payment.repository.PaymentRepository;
 import demo.order_hub_system.product.entity.Product;
 import demo.order_hub_system.product.repository.ProductRepository;
@@ -20,10 +21,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doThrow;
@@ -35,9 +36,12 @@ import static org.mockito.Mockito.doThrow;
  * 그 사이에 완료 처리가 실패하면 "결제는 있는데 주문은 PENDING"인 상태가 남고,
  * 같은 키로 재시도해도 맨 앞의 "이미 처리된 키" 분기가 결제만 돌려줘서 주문이 영영 완료되지 않았다.
  *
+ * payment-gateway-failure-20261227: PG 호출이 생기면서 "결제 기록까지 롤백"은 더 이상 옳지 않다
+ *   (PG는 이미 승인했으므로 기록이 사라지면 돈만 빠진다). 이제는 PENDING으로 남기고 나중에 확정한다.
+ *
  * 검증 방법: OrderService.completeAfterPayment를 스파이로 한 번 실패시킨 뒤
- *   1) 결제가 남지 않고 주문도 PENDING 그대로인지 (전부 롤백)
- *   2) 같은 키로 재시도하면 결제 1건 + 주문 COMPLETED + 완료 이력 1건으로 정상 복구되는지
+ *   1) 승인 확정이 함께 롤백되어 결제는 PENDING, 주문도 PENDING인지
+ *   2) 결과 확인 작업이 돌면 결제 1건 APPROVED + 주문 COMPLETED + 완료 이력 1건으로 복구되는지
  * 트랜잭션을 걸지 않는 테스트다 (커밋 여부가 검증 대상). 만든 데이터는 테스트 끝에 직접 지운다.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -55,6 +59,8 @@ class PaymentOrderConsistencyTest {
     private PaymentRepository paymentRepository;
     @Autowired
     private PaymentService paymentService;
+    @Autowired
+    private PaymentReconciliationService reconciliationService;
 
     @MockitoSpyBean
     private OrderService orderService; // 실제 동작은 그대로 두고, 필요할 때만 실패하게 만든다
@@ -116,30 +122,23 @@ class PaymentOrderConsistencyTest {
     }
 
     @Test
-    @DisplayName("주문 완료 처리가 실패하면 결제도 남지 않고, 같은 키로 재시도하면 결제·주문 완료가 함께 복구된다")
-    void completionFailure_leavesNoPayment_andRetryWithSameKeyRecovers() {
-        // given: 주문 완료 처리가 한 번 실패하는 상황
+    @DisplayName("주문 완료 처리가 실패하면 결제는 PENDING으로 남고, 결과 확인 작업이 결제·주문 완료를 함께 복구한다")
+    void completionFailure_leavesPending_andReconciliationRecovers() {
         doThrow(new IllegalStateException("주문 완료 처리 실패(시뮬레이션)"))
                 .when(orderService).completeAfterPayment(any(), any());
 
-        // when: 결제 승인 → 예외
-        assertThatThrownBy(() -> paymentService.approve(orderId, idempotencyKey, username))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("주문 완료 처리 실패(시뮬레이션)");
+        Payment first = paymentService.approve(orderId, idempotencyKey, username);
 
-        // then 1: 결제만 커밋된 어정쩡한 상태가 없어야 한다 (결제 없음 + 주문 PENDING)
-        assertThat(paymentRepository.findByIdempotencyKey(idempotencyKey))
-                .as("완료 처리가 실패했는데 결제가 커밋되어 남아 있으면 안 된다").isEmpty();
+        assertThat(first.getStatus()).isEqualTo(PaymentStatus.PENDING);
+        assertThat(paymentRepository.findByIdempotencyKey(idempotencyKey).orElseThrow().getStatus())
+                .as("완료 처리가 실패했는데 승인만 커밋되면 안 된다").isEqualTo(PaymentStatus.PENDING);
         assertThat(orderRepository.findById(orderId).orElseThrow().getStatus()).isEqualTo(OrderStatus.PENDING);
 
-        // when: 장애가 풀린 뒤 같은 키로 재시도
         doCallRealMethod().when(orderService).completeAfterPayment(any(), any());
-        Payment retried = paymentService.approve(orderId, idempotencyKey, username);
+        reconciliationService.reconcile(LocalDateTime.now().plusSeconds(1));
 
-        // then 2: 결제 1건 + 주문 COMPLETED + 완료 이력 정확히 1건
-        assertThat(retried.getId()).isNotNull();
-        assertThat(paymentRepository.findAll().stream()
-                .filter(p -> idempotencyKey.equals(p.getIdempotencyKey())).count()).isEqualTo(1);
+        assertThat(paymentRepository.findByIdempotencyKey(idempotencyKey).orElseThrow().getStatus())
+                .isEqualTo(PaymentStatus.APPROVED);
         Order reloaded = orderRepository.findById(orderId).orElseThrow();
         assertThat(reloaded.getStatus()).isEqualTo(OrderStatus.COMPLETED);
         assertThat(orderStatusHistoryRepository.findByOrderOrderByChangedAtDesc(reloaded).stream()

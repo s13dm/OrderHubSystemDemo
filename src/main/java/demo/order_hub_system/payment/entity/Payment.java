@@ -13,10 +13,8 @@ import java.time.LocalDateTime;
  *
  * DB 테이블명: payments
  *
- * 이번 이터레이션의 범위(결제 승인 시뮬레이션 + 멱등성)에서는 결제가 "항상 승인 성공"하도록
- * 단순화했다. 그래서 status(PENDING/APPROVED/FAILED) 같은 enum을 따로 두지 않고,
- * 이 엔티티 row가 존재한다는 것 자체가 "그 주문이 승인 완료되었다"는 의미다.
- * 승인 실패/재시도 시뮬레이션은 별도 학습 과제(외부 결제 장애 재현)로 미룬다.
+ * payment-gateway-failure-20261227: PG 거절·타임아웃을 다루게 되면서 row가 있다고 승인된 것은 아니다.
+ *   승인 여부는 status로 판단한다. (study/study_payment-gateway-unknown-result.md)
  * (참고: study/study_payment-approval-idempotency.md)
  *
  * 의존 방향: payment → order, payment → user (단방향)
@@ -36,17 +34,18 @@ public class Payment {
     private Long id;
 
     /**
-     * 결제 대상 주문 (1:1)
+     * 결제 대상 주문
      *
-     * unique = true : "주문 1건당 승인된 결제는 최대 1건"이라는 업무 규칙을 DB 제약으로 강제한다.
+     * "주문 1건당 승인된 결제는 최대 1건"이라는 업무 규칙을 DB 제약으로 강제한다.
      *   서비스 로직(PaymentService)에서도 이미 결제된 주문인지 먼저 확인하지만,
      *   애플리케이션 체크만으로는 동시에 두 요청이 같은 주문을 결제하려 할 때
      *   확인(SELECT)과 저장(INSERT) 사이의 틈(TOCTOU)에서 둘 다 통과할 수 있다.
      *   unique 제약이 있으면 두 번째 INSERT는 DB가 반드시 막아준다.
      *   (Product.@Version이 재고 레이스 컨디션을 DB 수준에서 막는 것과 같은 발상)
      */
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "order_id", nullable = false, unique = true)
+    // payment-gateway-failure-20261227: 실패 이력이 남으므로 1:N. "실패가 아닌 결제는 1건"은 V3의 unique가 지킨다
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "order_id", nullable = false)
     private Order order;
 
     /**
@@ -76,8 +75,13 @@ public class Payment {
     @JoinColumn(name = "approved_by", nullable = false)
     private User approvedBy;
 
-    @Column(nullable = false)
+    // payment-gateway-failure-20261227: 승인된 결제에만 값이 있다
     private LocalDateTime approvedAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    @Builder.Default
+    private PaymentStatus status = PaymentStatus.APPROVED;
 
     @Column(updatable = false)
     private LocalDateTime createdAt;
@@ -91,10 +95,20 @@ public class Payment {
         return order != null && order.getId().equals(orderId);
     }
 
+    // payment-gateway-failure-20261227: PENDING에서만 결과를 확정한다
+    public void approve() {
+        status = PaymentStatus.APPROVED;
+        approvedAt = LocalDateTime.now();
+    }
+
+    public void fail() {
+        status = PaymentStatus.FAILED;
+    }
+
     @PrePersist
     protected void onCreate() {
         createdAt = LocalDateTime.now();
-        if (approvedAt == null) {
+        if (approvedAt == null && status == PaymentStatus.APPROVED) {
             approvedAt = createdAt;
         }
     }

@@ -200,6 +200,9 @@ public class OrderService {
         // 전이표(OrderStatus)에 없는 변경이면 거부 — 종료 상태 변경뿐 아니라 PROCESSING → PENDING 같은 되돌리기도 막는다
         // (브랜치: order-status-state-machine-20261219, 수정 전엔 종료 상태만 검사)
         validateTransition(previousStatus, status);
+        if (previousStatus != status) {
+            rejectIfPaymentPending(id);
+        }
 
         // setter 호출만 해도 트랜잭션 종료 시 자동으로 UPDATE 실행 (변경 감지)
         order.setStatus(status);
@@ -241,6 +244,7 @@ public class OrderService {
 
         OrderStatus previousStatus = order.getStatus();
         validateTransition(previousStatus, OrderStatus.CANCELLED); // 위 개별 메시지 이후, 전이표를 최종 기준으로 한 번 더 확인
+        rejectIfPaymentPending(id);
         order.setStatus(OrderStatus.CANCELLED); // 변경 감지로 UPDATE 자동 실행
         recordStatusHistory(order, previousStatus, OrderStatus.CANCELLED, user);
 
@@ -259,6 +263,10 @@ public class OrderService {
     public boolean expire(Long id, LocalDateTime cutoff) {
         Order order = findOrderForUpdate(id);
         if (order.getStatus() != OrderStatus.PENDING || !order.getCreatedAt().isBefore(cutoff)) {
+            return false;
+        }
+        // payment-gateway-failure-20261227: 후보를 고른 뒤에 결제가 시작됐을 수 있다
+        if (hasPendingPayment(id)) {
             return false;
         }
         order.setStatus(OrderStatus.CANCELLED);
@@ -379,6 +387,17 @@ public class OrderService {
     private Order findOrderForUpdate(Long id) {
         return orderRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("주문을 찾을 수 없습니다"));
+    }
+
+    // payment-gateway-failure-20261227: 돈이 빠졌을 수 있는 주문은 결과가 확정될 때까지 건드리지 않는다
+    private void rejectIfPaymentPending(Long orderId) {
+        if (hasPendingPayment(orderId)) {
+            throw new IllegalStateException("결제 결과를 확인 중인 주문은 상태를 변경할 수 없습니다");
+        }
+    }
+
+    private boolean hasPendingPayment(Long orderId) {
+        return !orderRepository.findPendingPaymentsForUpdate(orderId).isEmpty();
     }
 
     private void validateOrderAccess(Order order, User user) {

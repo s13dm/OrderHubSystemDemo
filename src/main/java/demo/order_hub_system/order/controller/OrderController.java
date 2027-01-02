@@ -184,7 +184,7 @@ public class OrderController {
         // "결제" 액션 카드와 함께 이번 페이지 렌더링에서만 쓸 멱등성 키를 새로 발급한다.
         // 페이지를 새로 열 때마다 키가 바뀌지만, 같은 페이지에서 폼을 두 번 제출(더블클릭 등)하면
         // 같은 숨은 필드 값이 그대로 다시 전송되므로 멱등성이 지켜진다.
-        var payment = paymentService.findApprovedPayment(order).orElse(null);
+        var payment = paymentService.findActivePayment(order).orElse(null);
         model.addAttribute("payment", payment);
         if (payment == null && !order.getStatus().isTerminal()) {
             model.addAttribute("idempotencyKey", UUID.randomUUID().toString());
@@ -237,8 +237,13 @@ public class OrderController {
                                   @AuthenticationPrincipal UserDetails userDetails,
                                   RedirectAttributes redirectAttributes) {
         try {
-            paymentService.approve(id, idempotencyKey, userDetails.getUsername());
-            redirectAttributes.addFlashAttribute("successMsg", "결제가 승인되었습니다");
+            // payment-gateway-failure-20261227: 예외가 없어도 승인이 아닐 수 있다
+            switch (paymentService.approve(id, idempotencyKey, userDetails.getUsername()).getStatus()) {
+                case APPROVED -> redirectAttributes.addFlashAttribute("successMsg", "결제가 승인되었습니다");
+                case FAILED -> redirectAttributes.addFlashAttribute("errorMsg", "결제가 거절되었습니다. 다시 시도해 주세요");
+                case PENDING -> redirectAttributes.addFlashAttribute("successMsg",
+                        "결제 결과를 확인 중입니다. 잠시 후 새로고침해 주세요");
+            }
         } catch (AccessDeniedException | IllegalStateException e) {
             redirectAttributes.addFlashAttribute("errorMsg", e.getMessage());
         }

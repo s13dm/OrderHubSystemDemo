@@ -6,6 +6,15 @@ Spring Boot 기반 주문 관리 시스템입니다. 기능을 만드는 것보�
 
 ![프로젝트 흐름도](result/project-flow.png)
 
+## 화면
+
+<p>
+  <img src="result/screenshots/02-dashboard.png" alt="대시보드" width="49%">
+  <img src="result/screenshots/03-order-list.png" alt="주문 목록" width="49%">
+</p>
+
+대시보드(주문 상태별 집계)와 주문 목록(상품명·기간·상태 검색). 학습용 더미 데이터로 캡처했습니다.
+
 ## 한눈에
 
 | 항목 | 내용 |

@@ -22,7 +22,7 @@ Spring Boot 기반 주문 관리 시스템입니다. 기능을 만드는 것보�
 | 기술 | Java 17, Spring Boot 4.1 (MVC, Data JPA, Security), Thymeleaf |
 | DB | MySQL 8 (운영·도커), H2 (테스트), Flyway 마이그레이션 |
 | 인프라 | Docker Compose, GitHub Actions CI, Actuator + Prometheus + Grafana |
-| 테스트 | 212건 (JUnit, MockMvc, 실제 스레드 동시성 테스트) |
+| 테스트 | 229건 (JUnit, MockMvc, 실제 스레드 동시성 테스트) |
 | 문서 | `study/` 개념 정리 31건, `process/` 작업 기록 24건 |
 
 ## 작업 방식
@@ -71,11 +71,11 @@ docker compose --profile monitoring up --build
 ## 한계
 
 - 쿠폰과 성능 수치는 **H2와 로컬 기준**이라 절대값이 아니라 방식 사이의 비율로 읽어야 합니다. 실제 MySQL(InnoDB)의 락 동작은 쿠폰 과제에서 확인하지 못했습니다.
-- 결제는 항상 승인되는 시뮬레이션이며 실제 PG 연동이 아닙니다.
+- 결제는 가짜 PG(승인·거절·타임아웃 모드)이며 실제 PG 연동이 아닙니다.
 - 낙관적 락 충돌률 부하 테스트는 스크립트만 있고 실행하지 않았습니다.
 - Prometheus 알림이 실제로 발화하는지는 확인하지 못했습니다.
 
 ## 문서
 
-- 처음 읽는다면 [`result/HANDOVER.md`](result/HANDOVER.md) (전체 진행 현황, 35단계)
+- 처음 읽는다면 [`result/HANDOVER.md`](result/HANDOVER.md) (전체 진행 현황, 37단계)
 - 개념 정리 [`study/`](study), 작업 기록 [`process/`](process), 포트폴리오 자료 [`result/portfolio-material.md`](result/portfolio-material.md)

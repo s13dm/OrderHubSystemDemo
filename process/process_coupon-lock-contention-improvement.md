@@ -50,7 +50,7 @@
 ## 5. 진행 과정
 
 1. **환경**: 컨테이너에 JDK 21만 있어 `apt-get update` 후 `openjdk-17-jdk-headless`를 설치(코드와 무관). Gradle 의존성 다운로드가 프록시 429로 몇 번 실패해 `--max-workers=1`로 재시도하며 캐시를 채움
-2. **마이그레이션/도메인**: `V3__create_coupons.sql`(coupons, coupon_issues, `(coupon_id, user_id)` 유니크), `Coupon`/`CouponIssue` 엔티티와 리포지토리 2개, `CouponService`에 방식 3가지 구현
+2. **마이그레이션/도메인**: `V4__create_coupons.sql`(coupons, coupon_issues, `(coupon_id, user_id)` 유니크), `Coupon`/`CouponIssue` 엔티티와 리포지토리 2개, `CouponService`에 방식 3가지 구현
 3. **정합성 테스트**: `CouponIssueCorrectnessTest` 9건(3방식 × 3시나리오) — 처음부터 통과(H4)
 4. **경합 측정 테스트**: `CouponLockContentionTest` — 12만 행 이력을 깔고 8명 동시 요청. 3회 반복해 결과가 안정적임을 확인
 5. **변이 확인 2종**: ① `issue()`를 legacy로 바꾸면 비교 테스트 실패 ② 조건부 UPDATE에서 수량 조건 제거 시 정합성 테스트 실패 → 원복

@@ -149,18 +149,20 @@
         <div class="note-box" th:text="${order.orderNote}"></div>
     </div>
 
-    <!-- 결제 정보: 이미 승인된 결제가 있을 때만 표시 -->
+    <!-- 결제 정보: 승인됐거나 확인 중인 결제가 있을 때만 표시 -->
     <div class="card" th:if="${payment != null}">
         <h3>결제 정보</h3>
+        <!-- payment-gateway-failure-20261227: PG 응답을 못 받은 결제 -->
+        <div class="note-box" th:if="${payment.status.name() == 'PENDING'}">결제 결과를 확인 중입니다. 확정될 때까지 주문을 변경할 수 없습니다.</div>
         <div class="info-item">
-            <span class="key">승인 금액</span>
+            <span class="key">결제 금액</span>
             <span class="value" th:text="${#numbers.formatDecimal(payment.amount,1,'COMMA',0,'POINT')} + '원'"></span>
         </div>
         <div class="info-item">
-            <span class="key">승인자</span>
+            <span class="key">요청자</span>
             <span class="value" th:text="${payment.approvedBy.username}"></span>
         </div>
-        <div class="info-item">
+        <div class="info-item" th:if="${payment.approvedAt != null}">
             <span class="key">승인 시각</span>
             <span class="value" th:text="${#temporals.format(payment.approvedAt,'yyyy-MM-dd HH:mm:ss')}"></span>
         </div>
@@ -218,7 +220,8 @@
         <hr class="divider">
 
         <form th:action="@{/orders/{id}/cancel(id=${order.id})}" method="post"
-              th:if="${order.status.name() != 'CANCELLED' and order.status.name() != 'COMPLETED'}">
+              th:if="${order.status.name() != 'CANCELLED' and order.status.name() != 'COMPLETED'
+                       and (payment == null or payment.status.name() != 'PENDING')}">
             <button type="submit" class="btn-danger"
                     onclick="return confirm('정말 취소하시겠습니까?')">주문 취소</button>
         </form>
@@ -226,7 +229,8 @@
 
     <!-- 일반 유저: 취소 버튼 -->
     <div class="action-card" sec:authorize="hasRole('USER')"
-         th:if="${order.status.name() != 'CANCELLED' and order.status.name() != 'COMPLETED'}">
+         th:if="${order.status.name() != 'CANCELLED' and order.status.name() != 'COMPLETED'
+                  and (payment == null or payment.status.name() != 'PENDING')}">
         <h3>주문 관리</h3>
         <form th:action="@{/orders/{id}/cancel(id=${order.id})}" method="post">
             <button type="submit" class="btn-danger"

@@ -115,7 +115,7 @@ class PaymentIdempotencyKeyBindingTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("다른 주문에 이미 사용된 멱등성 키입니다");
 
-        assertThat(paymentRepository.findByOrder(orderRepository.findById(orderB.getId()).orElseThrow())).isEmpty();
+        assertThat(paymentRepository.findAllByOrder(orderRepository.findById(orderB.getId()).orElseThrow())).isEmpty();
         assertThat(orderRepository.findById(orderB.getId()).orElseThrow().getStatus()).isEqualTo(OrderStatus.PENDING);
     }
 

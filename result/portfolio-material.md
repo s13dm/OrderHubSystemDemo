@@ -43,7 +43,7 @@
 |---|---|
 | 언어/프레임워크 | Java 17, Spring Boot 4.1 (MVC, Data JPA, Security 6) |
 | 화면 | Thymeleaf + 블랙 테마 |
-| DB | MySQL 8 (운영/도커), H2 MySQL 모드 (테스트), Flyway 마이그레이션 V1~V3 |
+| DB | MySQL 8 (운영/도커), H2 MySQL 모드 (테스트), Flyway 마이그레이션 V1~V4 |
 | 인프라 | Docker 멀티스테이지 + docker-compose(app, mysql, 선택: Prometheus·Grafana), GitHub Actions CI |
 | 관측성 | Actuator + Micrometer + Prometheus (관리 포트 9091 분리), Grafana 대시보드 8패널 |
 | 부하 테스트 | k6 (회원가입 2만 건, 주문 동시성) |

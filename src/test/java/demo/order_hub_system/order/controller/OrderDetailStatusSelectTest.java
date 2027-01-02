@@ -82,7 +82,7 @@ class OrderDetailStatusSelectTest {
         Order order = orderWithStatus(status);
         when(orderService.getOrderDetail(5L, "admin"))
                 .thenReturn(new OrderDetail(order, List.of()));
-        when(paymentService.findApprovedPayment(any())).thenReturn(Optional.empty());
+        when(paymentService.findActivePayment(any())).thenReturn(Optional.empty());
     }
 
     @Test

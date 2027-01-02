@@ -1,6 +1,6 @@
 # 📊 OrderHubSystem 프로젝트 현황판
 
-> **2026-12-24 기준** — 완료 28단계 · 테스트 166건 전부 통과 · PR 6건 모두 머지 완료
+> **2026-12-26 기준** — 완료 33단계 · 테스트 194건 전부 통과 · PR 11건 모두 머지 완료
 >
 > 수동으로 정리한 스냅샷입니다. 가장 정확한 최신 상태는 항상 [`result/HANDOVER.md`](HANDOVER.md)를 참고하세요.
 
@@ -10,16 +10,47 @@
 
 | | |
 |---|---|
-| ✅ **완료 단계** | 28단계 |
-| 🧪 **테스트** | 166건 통과 |
-| 🔀 **머지된 PR** | 6건 (#68 ~ #73) |
-| 🌿 **정리한 브랜치** | 로컬 28개 · 원격 50개 |
+| ✅ **완료 단계** | 33단계 |
+| 🧪 **테스트** | 194건 통과 (PR마다 GitHub Actions가 자동 실행) |
+| 🔀 **머지된 PR** | 11건 (#68 ~ #79, 되돌린 #74 제외) |
+| 🌿 **정리한 브랜치** | 로컬 28개 · 원격 50개, 이후 로컬 18개 추가 |
 
 **카테고리 범례**: 🟢 기능 · 🟠 수정 · 🔵 인프라 · ⚪ 문서
 
 ---
 
-## 작업 타임라인 (최신순, 28 → 11단계)
+## 작업 타임라인 (최신순, 33 → 11단계)
+
+> 32단계는 코드 변경 없는 인계 기록이라 생략.
+
+### 33단계 · 미결제 주문 만료 — 🟢 기능
+**2026-12-26** · 브랜치 `order-expiry-20261226` (PR #79)
+
+결제 없이 30분이 지난 대기중 주문을 취소하고 재고를 돌려놓는다. 주문마다 행을 잠그고 상태를 다시 확인해 결제·중복 실행과 겹쳐도 한 번만 처리한다. V2 마이그레이션으로 시스템 처리 이력을 허용. **기본은 꺼짐** (`ORDER_EXPIRY_ENABLED=true`).
+
+- 테스트: 신규 10건, 전체 194건 통과 · 실제 MySQL 확인용 스키마에서 관련 15건 통과
+- 문서: `study/study_unpaid-order-expiry.md` · `process/process_unpaid-order-expiry-setup.md`
+
+### 31단계 · 관측성 — 🔵 인프라
+**2026-12-26** · 브랜치 `observability-metrics-20261226` (PR #78)
+
+Actuator·Prometheus 지표를 관리 포트 9091로 분리하고 업무 지표 4종과 Grafana 대시보드를 추가. `docker compose --profile monitoring`으로 실행한다(컨테이너 실행은 아직 확인 전).
+
+- 문서: `study/study_observability-metrics.md` · `process/process_observability-metrics-setup.md`
+
+### 30단계 · 결제 안정성 — 🟠 수정
+**2026-12-26** · 브랜치 `payment-concurrency-hardening-20261226` (PR #77)
+
+결제 1건의 DB 커넥션 점유를 2개에서 1개로 줄이고, 결제·취소·상태 변경이 주문 행을 잠그게 했다. 멱등성 키 형식을 검증한다.
+
+- 문서: `study/study_payment-lock-and-connection-usage.md` · `process/process_payment-concurrency-hardening.md`
+
+### 29단계 · GitHub Actions CI — 🔵 인프라
+**2026-12-26** · 브랜치 `ci-github-actions-20261226` (PR #76)
+
+PR과 `main` push마다 전체 테스트를 실행한다. 테스트가 H2라 MySQL 고유 동작은 검증하지 않는다.
+
+- 문서: `study/study_github-actions-ci.md` · `process/process_github-actions-ci-setup.md`
 
 ### 28단계 · Flyway MySQL 실검증 완료 — 🔵 인프라
 **2026-12-24** · 브랜치 `verify-flyway-mysql-real-db-20261224` (PR #72)
@@ -118,18 +149,24 @@ payment 도메인 추가, DB unique 제약 + `REQUIRES_NEW`, 테스트 9건.
 | #71 | HANDOVER 남은 과제 갱신 | ✅ 머지됨 |
 | #72 | Flyway MySQL 실검증 완료 문서화 | ✅ 머지됨 |
 | #73 | 프로젝트 현황판(STATUS.md) 추가 | ✅ 머지됨 |
+| #75 | 현황판 정리: HTML 제거, STATUS.md 가독성 개선 | ✅ 머지됨 |
+| #76 | CI: PR마다 전체 테스트 실행 | ✅ 머지됨 |
+| #77 | 결제 커넥션 점유·결제/취소 경합 제거 | ✅ 머지됨 |
+| #78 | 관측성: 지표와 Grafana 대시보드 | ✅ 머지됨 |
+| #79 | 미결제 주문 만료와 재고 반환 | ✅ 머지됨 |
 
 > PR #74(HTML 현황판 추가)는 한 차례 머지됐다가, 이 문서(마크다운)만 유지하기로 하면서 같은 날 되돌려졌습니다.
 
 ## 남은 과제
 
-- [ ] **[결제]** 결제 멱등성 후속 허점: 동시 재조회 경로의 불일치 분기 미테스트
-- [ ] **[결제]** 결제 승인 실패/재시도/외부 PG 장애 재현 — Payment 상태 enum 재도입 필요
-- [ ] **[Flyway]** 연습용 V2 마이그레이션, 체크섬 오류 관찰
-- [ ] **[Flyway]** Testcontainers MySQL 테스트 도입 여부
-- [ ] **[Flyway]** enum을 ENUM 대신 VARCHAR로 바꿀지 판단
-- [ ] **[로드맵]** 다음 학습 과제 선택 (권장 후보: 관측성 — Actuator·Prometheus·Grafana)
+- [ ] **[확인]** `docker compose --profile monitoring up --build` 후 Grafana(localhost:3000) 대시보드 보기
+- [ ] **[부하]** 결제·낙관적 락 부하 테스트 (낙관적 락 쪽은 2026-10-04부터 보류 중)
+- [ ] **[결제]** 승인 실패·외부 PG 장애 재현 — Payment 상태 enum 재도입 필요
+- [ ] **[결제]** "결제 있음 + 대기중"인 옛 데이터 복구, 주문 잠금 대기 초과 시 안내
+- [ ] **[만료]** 화면에 결제 기한 표시, 서버가 많아지면 `SKIP LOCKED`/분산 락 검토
+- [ ] **[CI]** 브랜치 보호 규칙(저장소 설정), Testcontainers MySQL
+- [ ] **[Flyway]** 체크섬 오류 관찰, enum을 ENUM 대신 VARCHAR로 바꿀지 판단
 
 ---
 
-> 출처: `result/HANDOVER.md` 8장/9장, git log, `gh pr list` (2026-12-24 수동 집계, 실시간 반영 아님)
+> 출처: `result/HANDOVER.md` 8장/9장, git log, `gh pr list` (2026-12-26 수동 집계, 실시간 반영 아님)

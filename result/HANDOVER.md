@@ -109,6 +109,8 @@ git 커밋 순서 기준 (오래된 것 → 최신).
   - 관련 문서: 이 문서 8장 24~26단계
 - **24. Flyway MySQL 실검증 완료 — 빈 DB·기존 DB(baseline+validate) 두 경로 모두 확인**
   - 관련 문서: 이 문서 8장 27~28단계, `study/study_flyway-schema-migration.md` §6-1·§6-2
+- **25. 결제 거절·PG 타임아웃 처리 — `PENDING`/`APPROVED`/`FAILED`, 결과 확인 작업, 확인 중인 주문 보호**
+  - 관련 문서: `study/study_payment-gateway-unknown-result.md`, `process/process_payment-gateway-failure-setup.md`
 
 ---
 
@@ -178,6 +180,10 @@ src/main/java/demo/order_hub_system/
 - **`study/study_payment-approval-idempotency.md`**
   - 주제: **결제 승인 멱등성(Idempotency)**
   - 핵심 내용: "확인 후 생성"의 TOCTOU 레이스 컨디션, 요청 범위(idempotencyKey)/리소스 범위(주문당 결제 1건) DB unique 제약으로 최종 방어, INSERT 실패를 "같은 재시도" vs "진짜 충돌"로 구분해 응답, `REQUIRES_NEW`로 트랜잭션을 분리하는 이유와 self-invocation 함정, 변이 확인으로 `UnexpectedRollbackException` 재현
+
+- **`study/study_payment-gateway-unknown-result.md`**
+  - 주제: **외부 결제의 "모름" 상태**
+  - 핵심 내용: 타임아웃은 실패가 아니다, 기록 먼저 → 트랜잭션 밖 호출 → 확정, 생성 컬럼으로 조건부 unique, REPEATABLE READ에서의 잠금 조회
 
 ### 문서 전반에서 반복되는 핵심 원칙
 
@@ -689,17 +695,33 @@ src/main/java/demo/order_hub_system/
 - 개념: `study/study_unpaid-order-expiry.md`, 과정: `process/process_unpaid-order-expiry-setup.md`
 - ⚠️ #78 브랜치 위에 쌓았다. **#76 → #77 → #78 → 이 PR 순서로 머지**
 
-**34단계 — 2026-12-29 쿠폰 선착순 발급: 락 장기 점유 재현 → 개선 (브랜치 `claude/great-carson-4abiw9`)**
+**34단계 — 2026-12-26 PR #75~#79 머지 완료 (문서만)**
+
+- 사용자가 직접 머지. 합쳐진 `main`(`174897c`)에서 194건 통과, 브랜치에만 남은 커밋 없음. 로컬 작업 브랜치 4개 삭제(원격은 그대로)
+- 29~33단계에 적힌 "머지 순서" 주의는 해소됨
+- `result/STATUS.md`를 33단계까지 반영 (브랜치 `status-update-20261226`)
+- 다음에 앱을 실행하면 로컬 `orderdb`에 V2 마이그레이션이 적용된다
+
+**35단계 — 2026-12-27 결제 실패·PG 타임아웃 (브랜치 `payment-gateway-failure-20261227`)**
+
+- 결제를 `PENDING` 저장 → PG 호출(트랜잭션 밖) → 확정으로 분리. 거절은 `FAILED`(새 키로 재결제), 타임아웃은 `PENDING`(취소·상태 변경·만료·추가 결제 차단), 30초마다 1분 넘은 `PENDING`을 PG에 조회해 확정
+- 가짜 PG: `PAYMENT_GATEWAY_MODE=approve|decline|timeout-after-approval|timeout-before-request`
+- V3 마이그레이션: `payments.status`, "실패가 아닌 결제 1건" unique, `approved_at` NULL 허용. **이 브랜치를 실행하면 로컬 `orderdb`에 적용된다**
+- 바뀐 보장: 주문 완료 처리가 실패해도 결제 기록을 롤백하지 않고 `PENDING`으로 남긴다
+- H2 전체 211건 통과, 실제 MySQL 확인용 스키마에서 결제·만료 테스트와 V3 적용 확인. 브라우저·Docker·부하 테스트는 안 함
+- ⚠️ `status-update-20261226`(PR #80) 위에 쌓았다. **#80 → 이 PR 순서로 머지**
+
+**36단계 — 2026-12-29 쿠폰 선착순 발급: 락 장기 점유 재현 → 개선 (브랜치 `claude/great-carson-4abiw9`)**
 
 - **계기**: 사용자 실무 경험(쿠폰 발급 쿼리가 오래 걸려 `FOR UPDATE` 락이 길게 유지되어 후속 요청이 모두 대기)을 이 프로젝트에 **일반화해** 재현하고, "당시 수정 수준 → 한 단계 더"까지 숫자로 비교하는 과제. 포트폴리오 방향 논의 후 시작(재현만이 아니라 개선·비교까지 잇는 틀)
-- **구현**: `V3__create_coupons.sql`(coupons, coupon_issues, `(coupon_id,user_id)` 유니크), `coupon` 패키지. `CouponService`에 `issueLegacy`(락+풀스캔, 장애 재현) / `issueScoped`(락+인덱스, 쿼리 수정) / `issue`(조건부 UPDATE+유니크 제약, 운영용). **UPDATE → INSERT 순서**(MySQL FK 공유 락 교착 회피 설계)
+- **구현**: `V4__create_coupons.sql`(coupons, coupon_issues, `(coupon_id,user_id)` 유니크), `coupon` 패키지. `CouponService`에 `issueLegacy`(락+풀스캔, 장애 재현) / `issueScoped`(락+인덱스, 쿼리 수정) / `issue`(조건부 UPDATE+유니크 제약, 운영용). **UPDATE → INSERT 순서**(MySQL FK 공유 락 교착 회피 설계)
 - **결과(H2, 동시 8개, 12만 행)**: legacy 213~243ms / scoped 30~43ms / atomic 15~19ms. legacy는 요청별 지연이 계단식으로 늘어 직렬화가 보임
 - **TDD/검증**: 정합성 9건 + 경합 비교 1건, 변이 확인 2종(issue를 legacy로 바꿈 / 수량 조건 제거) 후 원복. 전체 204건 통과
-- **직접 확인 못 한 것**: 실제 MySQL(InnoDB) 동작(FK 공유 락 교착, 락 대기 타임아웃, `EXPLAIN`), 지표 연동, API/화면 없음. **이 브랜치를 로컬 `orderdb`에 실행하면 V3가 적용된다**
+- **직접 확인 못 한 것**: 실제 MySQL(InnoDB) 동작(FK 공유 락 교착, 락 대기 타임아웃, `EXPLAIN`), 지표 연동, API/화면 없음. **이 브랜치를 로컬 `orderdb`에 실행하면 V4가 적용된다**
 - 환경: JDK 17 설치(`apt-get install openjdk-17-jdk-headless`), Gradle 429는 `--max-workers=1` 재시도로 해결
 - 개념: `study/study_coupon-issue-lock-hold-time-and-atomic-update.md`, 과정: `process/process_coupon-lock-contention-improvement.md`
 
-**35단계 — 2027-01-02 커넥션 미반환 → 풀 고갈 재현과 자동 알림 (브랜치 `claude/great-carson-4abiw9`, 34단계와 같은 브랜치·PR #82에 이어서)**
+**37단계 — 2027-01-02 커넥션 미반환 → 풀 고갈 재현과 자동 알림 (브랜치 `claude/great-carson-4abiw9`, 36단계와 같은 브랜치·PR #82에 이어서)**
 
 - **계기**: 포트폴리오 연결 과제 1순위. 실무 경험(DB 세션 초과로 서버 다운, 커넥션 미반환 코드가 원인)을 일반화해 재현하고, 코드 수정에서 멈추지 않고 "다음엔 시스템이 먼저 알리는" 장치까지 구축
 - **재현**: 테스트 소스에만 둔 누수 DAO(닫지 않음/예외 경로에서만 닫지 않음)로 풀 3개 고갈 → 무관한 `userRepository.count()`도 `Connection is not available`. 수정판(try-with-resources)은 90회 호출해도 유지
@@ -708,6 +730,7 @@ src/main/java/demo/order_hub_system/
 - **TDD/검증**: 운영 설정 테스트 3건 Red 확인 → Green, 변이 확인 3종 후 원복. 전체 212건 통과
 - **직접 확인 못 한 것**: Prometheus 실제 알림 발화·PromQL 문법, MySQL 세션 한도 동작. **compose를 monitoring 프로필로 띄우면 alerts.yml이 마운트된다**
 - 개념: `study/study_connection-leak-and-pool-exhaustion.md`, 과정: `process/process_connection-leak-pool-exhaustion.md`
+- **main 병합(2027-01-02)**: main의 35단계(결제 PG 장애)가 `V3__add_payment_status.sql`을 먼저 썼으므로 쿠폰 마이그레이션을 `V4__create_coupons.sql`로 바꿨다(같은 버전이 둘이면 Flyway가 기동 시 실패). HANDOVER 단계 번호는 main 기준 34·35 뒤에 쿠폰 36, 커넥션 37로 정리. 병합 후 전체 229건 통과
 
 ---
 
@@ -732,7 +755,8 @@ src/main/java/demo/order_hub_system/
 **백엔드·인프라 학습 로드맵 (2026-10-27 논의, 11단계에서 결제+멱등성 구현 완료)**
 - [x] ~~결제 승인 시뮬레이션 + 멱등성~~ — 11단계에서 구현 완료 (`payment` 도메인, DB unique 제약 + REQUIRES_NEW, 테스트 9건)
 - [ ] 결제 후속: ①②③④ 해결(19·23·30단계). 남은 것: ⑤ 이미 생긴 "결제 있음 + 주문 PENDING" 데이터 복구, 주문 잠금 대기 초과 시 안내, 동시 결제 부하 테스트
-- [ ] 결제 승인은 **항상 성공**하도록 단순화했다. 승인 실패/재시도/외부 PG 장애 재현(로드맵 6번)은 아직 구현 전 — 이걸 하려면 `Payment`에 상태(enum)를 다시 도입해야 한다
+- [x] ~~결제 승인 실패·외부 PG 장애 재현(로드맵 6번)~~ — 35단계
+- [ ] PG 후속: 실패 확정 뒤 승인이 온 경우의 환불 절차, 오래 남은 `PENDING`의 관리자 수동 확정·경보, 실제 PG 연동 시 호출 타임아웃 설정과 웹훅
 - [x] ~~Flyway 기반 스키마 관리~~ — 22단계에서 도입(H2 검증), 27·28단계에서 MySQL 실검증까지 완료
 - [x] ~~Flyway MySQL 실검증(사용자 PC)~~ — ① 빈 DB V1 실행(27·28단계) ② 기존 `orderdb` baseline+validate 통과(28단계, 2026-12-24) 둘 다 확인. 27단계에서는 뒤처진 볼륨이라 validate가 불일치를 잡아내는 경로만 확인했었음
 - [ ] Flyway 후속: 연습용 V2 마이그레이션, 이미 적용된 V1 수정 시 체크섬 오류 관찰, Testcontainers MySQL 테스트(C안), enum을 `ENUM` 대신 VARCHAR로 바꿀지 판단
@@ -741,10 +765,10 @@ src/main/java/demo/order_hub_system/
 - [ ] CI 후속: 브랜치 보호 규칙(저장소 설정, 사용자 몫), Testcontainers MySQL
 - [x] ~~재고 예약+만료 스케줄러~~ — 33단계
 - [ ] 만료 후속: 화면에 결제 기한 표시, 기능을 켜기 전에 기존 대기중 주문 확인, 서버가 많아지면 `SKIP LOCKED`/분산 락 검토
-- [ ] **커넥션 후속(35단계)**: Prometheus 실발화 확인(사용자 PC: `docker compose --profile monitoring up`), 감시자를 다른 커밋형 테스트에 확대, Grafana에 풀 패널 추가, open-in-view와 커넥션 점유 관계 검토
-- [ ] **쿠폰 후속(34단계)**: MySQL 실측(`EXPLAIN`, FK 공유 락 교착 재현 시도, 락 대기 타임아웃), 발급 성공/소진/중복 지표, 발급 API/화면, Redis 선차감 등 대규모 대안 비교
-- [ ] **포트폴리오 연결 과제(우선순위순)**: ① ~~커넥션 미반환 → 풀 고갈 재현 + `leakDetectionThreshold`·풀 대기 알림~~ (35단계 완료) ② 정산 청구 파일 배치(청크·실패 행 격리·재시작·건수/금액 대사) ③ 분개 공통 모듈 + Outbox ④ 관리자 수동 잠금 해제·감사 로그. 모두 "재현 → 실무식 수정 → 한 단계 더 → 비교표" 틀로 진행. 회사 코드·내부 정보는 쓰지 않고 일반화한 시나리오로만
-- [ ] 다음 학습 과제 후보: 낙관적 락 부하 테스트를 지표와 함께 실행(2026-10-04 사용자 요청으로 보류 중), 결제 실패·외부 PG 장애 재현, Outbox
+- [ ] **커넥션 후속(37단계)**: Prometheus 실발화 확인(사용자 PC: `docker compose --profile monitoring up`), 감시자를 다른 커밋형 테스트에 확대, Grafana에 풀 패널 추가, open-in-view와 커넥션 점유 관계 검토
+- [ ] **쿠폰 후속(36단계)**: MySQL 실측(`EXPLAIN`, FK 공유 락 교착 재현 시도, 락 대기 타임아웃), 발급 성공/소진/중복 지표, 발급 API/화면, Redis 선차감 등 대규모 대안 비교
+- [ ] **포트폴리오 연결 과제(우선순위순)**: ① ~~커넥션 미반환 → 풀 고갈 재현 + `leakDetectionThreshold`·풀 대기 알림~~ (37단계 완료) ② 정산 청구 파일 배치(청크·실패 행 격리·재시작·건수/금액 대사) ③ 분개 공통 모듈 + Outbox ④ 관리자 수동 잠금 해제·감사 로그. 모두 "재현 → 실무식 수정 → 한 단계 더 → 비교표" 틀로 진행. 회사 코드·내부 정보는 쓰지 않고 일반화한 시나리오로만
+- [ ] 다음 학습 과제 후보: 낙관적 락 부하 테스트를 지표와 함께 실행(2026-10-04 사용자 요청으로 보류 중), Outbox
 - [ ] 학습 방식(10단계)에 따라 과제마다 **실패 시나리오 체크리스트와 가설**을 먼저 작성하고, 관측성은 다음 과제 이후 도입해 낙관적 락 충돌률 측정과 연결한다.
 - [ ] 재고 예약 과제를 선택하면 예약 만료와 주문 취소가 동시에 실행되는 경쟁 조건, 여러 서버에서 스케줄러가 중복 실행되는 문제까지 단계적으로 검증한다.
 - [ ] Outbox 과제를 선택하면 DB 커밋과 이벤트 발행의 불일치, At-least-once 전달, 소비자 중복 처리와 재시도/DLQ를 학습 대상으로 삼는다.

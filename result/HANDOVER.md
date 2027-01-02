@@ -4,7 +4,7 @@
 > 지금까지의 기능 구현 · 학습 문서(`study/`) · 작업 기록(`process/`) · 남은 과제를 한 곳에 요약한 문서입니다.
 > 자세한 내용은 각 섹션에 적힌 원본 문서를 참고하세요.
 >
-> 작성일: 2026-09-27 (최종 갱신: 2026-12-29)
+> 작성일: 2026-09-27 (최종 갱신: 2027-01-02)
 
 ---
 
@@ -320,7 +320,10 @@ src/main/java/demo/order_hub_system/
 - **`CouponIssueCorrectnessTest` / `CouponLockContentionTest`**
   - 검증 내용: 쿠폰 3방식(legacy/scoped/atomic) 모두 초과 발급·중복 발급 없음, 락 안의 느린 쿼리가 요청을 직렬화함을 비교(legacy 대비 scoped·atomic이 절반 미만)
   - 방식: SpringBootTest + H2, 실제 스레드, 커밋 후 직접 정리
-- 전체 테스트: 204건 (2026-12-29 기준, 모두 통과)
+- **`ConnectionLeakReproductionTest` / `HikariMonitoringConfigTest`**
+  - 검증 내용: 커넥션 누수 → 풀 고갈 → 무관한 기능 실패 재현, 수정판 유지, 누수 감지 WARN 로그, 감시자(`ConnectionLeakGuard`), 운영 임계값·알림 규칙 지표 이름·compose 연결
+  - 방식: SpringBootTest(작은 풀 3개), 파일 직접 읽기
+- 전체 테스트: 212건 (2027-01-02 기준, 모두 통과)
 
 **프론트(`front/`) 테스트** — `front/`가 2026-11-08에 제거되어 더 이상 없다 (`client.test.ts`, `fieldErrors.test.ts` 등 Vitest 테스트 포함). 과거 기록은 8장·`process/process_20260927_9.md` 참고
 
@@ -696,6 +699,16 @@ src/main/java/demo/order_hub_system/
 - 환경: JDK 17 설치(`apt-get install openjdk-17-jdk-headless`), Gradle 429는 `--max-workers=1` 재시도로 해결
 - 개념: `study/study_coupon-issue-lock-hold-time-and-atomic-update.md`, 과정: `process/process_coupon-lock-contention-improvement.md`
 
+**35단계 — 2027-01-02 커넥션 미반환 → 풀 고갈 재현과 자동 알림 (브랜치 `claude/great-carson-4abiw9`, 34단계와 같은 브랜치·PR #82에 이어서)**
+
+- **계기**: 포트폴리오 연결 과제 1순위. 실무 경험(DB 세션 초과로 서버 다운, 커넥션 미반환 코드가 원인)을 일반화해 재현하고, 코드 수정에서 멈추지 않고 "다음엔 시스템이 먼저 알리는" 장치까지 구축
+- **재현**: 테스트 소스에만 둔 누수 DAO(닫지 않음/예외 경로에서만 닫지 않음)로 풀 3개 고갈 → 무관한 `userRepository.count()`도 `Connection is not available`. 수정판(try-with-resources)은 90회 호출해도 유지
+- **재발 방지 3종**: ① 운영 `leak-detection-threshold: 20000`(누수 코드 위치 WARN 로그) ② `monitoring/alerts.yml` 알림 규칙 3종(사용률 90%·대기·타임아웃) + 지표 이름을 실제 지표와 대조하는 테스트 ③ 테스트 감시자 `NoConnectionLeakExtension`(쿠폰 테스트 2개에 적용)
+- **겪은 함정**: 변이 확인이 처음에 "성공"으로 나옴 — 설정 파일이 test 태스크 입력으로 선언되지 않아 UP-TO-DATE로 건너뜀 → `build.gradle`에 `inputs.dir('monitoring')`, `inputs.file('docker-compose.yml')` 추가. Hikari는 누수 감지 임계값 2초 미만이면 기능을 끔
+- **TDD/검증**: 운영 설정 테스트 3건 Red 확인 → Green, 변이 확인 3종 후 원복. 전체 212건 통과
+- **직접 확인 못 한 것**: Prometheus 실제 알림 발화·PromQL 문법, MySQL 세션 한도 동작. **compose를 monitoring 프로필로 띄우면 alerts.yml이 마운트된다**
+- 개념: `study/study_connection-leak-and-pool-exhaustion.md`, 과정: `process/process_connection-leak-pool-exhaustion.md`
+
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -728,8 +741,9 @@ src/main/java/demo/order_hub_system/
 - [ ] CI 후속: 브랜치 보호 규칙(저장소 설정, 사용자 몫), Testcontainers MySQL
 - [x] ~~재고 예약+만료 스케줄러~~ — 33단계
 - [ ] 만료 후속: 화면에 결제 기한 표시, 기능을 켜기 전에 기존 대기중 주문 확인, 서버가 많아지면 `SKIP LOCKED`/분산 락 검토
+- [ ] **커넥션 후속(35단계)**: Prometheus 실발화 확인(사용자 PC: `docker compose --profile monitoring up`), 감시자를 다른 커밋형 테스트에 확대, Grafana에 풀 패널 추가, open-in-view와 커넥션 점유 관계 검토
 - [ ] **쿠폰 후속(34단계)**: MySQL 실측(`EXPLAIN`, FK 공유 락 교착 재현 시도, 락 대기 타임아웃), 발급 성공/소진/중복 지표, 발급 API/화면, Redis 선차감 등 대규모 대안 비교
-- [ ] **포트폴리오 연결 과제(우선순위순)**: ① 커넥션 미반환 → 풀 고갈 재현 + `leakDetectionThreshold`·풀 대기 알림 ② 정산 청구 파일 배치(청크·실패 행 격리·재시작·건수/금액 대사) ③ 분개 공통 모듈 + Outbox ④ 관리자 수동 잠금 해제·감사 로그. 모두 "재현 → 실무식 수정 → 한 단계 더 → 비교표" 틀로 진행. 회사 코드·내부 정보는 쓰지 않고 일반화한 시나리오로만
+- [ ] **포트폴리오 연결 과제(우선순위순)**: ① ~~커넥션 미반환 → 풀 고갈 재현 + `leakDetectionThreshold`·풀 대기 알림~~ (35단계 완료) ② 정산 청구 파일 배치(청크·실패 행 격리·재시작·건수/금액 대사) ③ 분개 공통 모듈 + Outbox ④ 관리자 수동 잠금 해제·감사 로그. 모두 "재현 → 실무식 수정 → 한 단계 더 → 비교표" 틀로 진행. 회사 코드·내부 정보는 쓰지 않고 일반화한 시나리오로만
 - [ ] 다음 학습 과제 후보: 낙관적 락 부하 테스트를 지표와 함께 실행(2026-10-04 사용자 요청으로 보류 중), 결제 실패·외부 PG 장애 재현, Outbox
 - [ ] 학습 방식(10단계)에 따라 과제마다 **실패 시나리오 체크리스트와 가설**을 먼저 작성하고, 관측성은 다음 과제 이후 도입해 낙관적 락 충돌률 측정과 연결한다.
 - [ ] 재고 예약 과제를 선택하면 예약 만료와 주문 취소가 동시에 실행되는 경쟁 조건, 여러 서버에서 스케줄러가 중복 실행되는 문제까지 단계적으로 검증한다.

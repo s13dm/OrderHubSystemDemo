@@ -14,6 +14,12 @@ spring:
     username: root
     password: 1234
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      # connection-leak-20261229: 커넥션을 20초 넘게 반환하지 않으면 "어느 코드가 꺼냈는지" 스택 트레이스를 WARN 로그로 남긴다.
+      #   (DB 세션 초과로 서버가 멈춘 뒤에야 원인 코드를 뒤지던 것을, 징후 단계에서 위치까지 알 수 있게 함)
+      #   값 기준: 이 앱의 정상 트랜잭션은 모두 수십~수백 ms라 20초면 오탐이 없다. Hikari는 2초 미만이면 기능을 끈다.
+      #   긴 배치 작업을 넣게 되면 그 작업의 최장 시간보다 크게 올릴 것. (회귀 테스트: HikariMonitoringConfigTest)
+      leak-detection-threshold: 20000
   flyway:
     # flyway-schema-migration-20261215: 이미 Hibernate가 테이블을 만들어 둔 기존 DB(orderdb)는 flyway 이력 테이블이 없다.
     #   baseline-on-migrate로 "V1까지는 이미 적용된 상태"로 기록하고 V2부터 실행한다. 빈 DB면 V1부터 정상 실행된다.

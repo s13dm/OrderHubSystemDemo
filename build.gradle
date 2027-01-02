@@ -44,4 +44,8 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	// connection-leak-20261229: 설정 파일을 직접 읽는 테스트(HikariMonitoringConfigTest, DdlAutoConfigTest)가 있다.
+	//   이 파일들이 테스트 입력으로 선언되지 않으면 파일만 바꿨을 때 Gradle이 테스트를 UP-TO-DATE로 건너뛰어 회귀를 놓친다.
+	inputs.dir('monitoring')
+	inputs.file('docker-compose.yml')
 }

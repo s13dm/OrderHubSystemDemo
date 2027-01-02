@@ -1,7 +1,9 @@
 package demo.order_hub_system.coupon.service;
 
+import demo.order_hub_system.common.db.NoConnectionLeakExtension;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +32,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   - 어느 방식이든 8명 모두 정상 발급되고 issued_count가 8이다 (H4)
  * 절대 시간은 측정 결과를 문서에 남기는 용도로 출력만 한다.
  */
+// connection-leak-20261229: 각 테스트가 끝난 뒤 반환되지 않은 커넥션이 없는지 검사 (쿠폰 발급이 커넥션을 새지 않음을 보장)
+@ExtendWith(NoConnectionLeakExtension.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 class CouponLockContentionTest {
 

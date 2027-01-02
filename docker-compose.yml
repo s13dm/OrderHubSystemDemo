@@ -65,6 +65,8 @@ services:
     profiles: [monitoring]
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      # connection-leak-20261229: 커넥션 풀 알림 규칙
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
     ports:
       - "127.0.0.1:9090:9090"
 

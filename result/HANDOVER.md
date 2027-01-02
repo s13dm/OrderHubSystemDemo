@@ -4,7 +4,7 @@
 > 지금까지의 기능 구현 · 학습 문서(`study/`) · 작업 기록(`process/`) · 남은 과제를 한 곳에 요약한 문서입니다.
 > 자세한 내용은 각 섹션에 적힌 원본 문서를 참고하세요.
 >
-> 작성일: 2026-09-27 (최종 갱신: 2026-12-27)
+> 작성일: 2026-09-27 (최종 갱신: 2027-01-02)
 
 ---
 
@@ -323,7 +323,13 @@ src/main/java/demo/order_hub_system/
 - **`OrderExpiryTest` / `OrderExpiryHistoryViewTest` / `OrderExpirySchedulerTest` / `OrderExpiryConfigTest`**
   - 검증 내용: 만료 대상 조건, 결제·중복 실행 경합, 실패 격리, 시스템 이력 표시, 주기 실행, 기본 꺼짐
   - 방식: SpringBootTest + H2 (경합은 실제 스레드)
-- 전체 테스트: 194건 (2026-12-26 기준, 모두 통과)
+- **`CouponIssueCorrectnessTest` / `CouponLockContentionTest`**
+  - 검증 내용: 쿠폰 3방식(legacy/scoped/atomic) 모두 초과 발급·중복 발급 없음, 락 안의 느린 쿼리가 요청을 직렬화함을 비교(legacy 대비 scoped·atomic이 절반 미만)
+  - 방식: SpringBootTest + H2, 실제 스레드, 커밋 후 직접 정리
+- **`ConnectionLeakReproductionTest` / `HikariMonitoringConfigTest`**
+  - 검증 내용: 커넥션 누수 → 풀 고갈 → 무관한 기능 실패 재현, 수정판 유지, 누수 감지 WARN 로그, 감시자(`ConnectionLeakGuard`), 운영 임계값·알림 규칙 지표 이름·compose 연결
+  - 방식: SpringBootTest(작은 풀 3개), 파일 직접 읽기
+- 전체 테스트: 212건 (2027-01-02 기준, 모두 통과)
 
 **프론트(`front/`) 테스트** — `front/`가 2026-11-08에 제거되어 더 이상 없다 (`client.test.ts`, `fieldErrors.test.ts` 등 Vitest 테스트 포함). 과거 기록은 8장·`process/process_20260927_9.md` 참고
 
@@ -705,6 +711,27 @@ src/main/java/demo/order_hub_system/
 - H2 전체 211건 통과, 실제 MySQL 확인용 스키마에서 결제·만료 테스트와 V3 적용 확인. 브라우저·Docker·부하 테스트는 안 함
 - ⚠️ `status-update-20261226`(PR #80) 위에 쌓았다. **#80 → 이 PR 순서로 머지**
 
+**36단계 — 2026-12-29 쿠폰 선착순 발급: 락 장기 점유 재현 → 개선 (브랜치 `claude/great-carson-4abiw9`)**
+
+- **계기**: 사용자 실무 경험(쿠폰 발급 쿼리가 오래 걸려 `FOR UPDATE` 락이 길게 유지되어 후속 요청이 모두 대기)을 이 프로젝트에 **일반화해** 재현하고, "당시 수정 수준 → 한 단계 더"까지 숫자로 비교하는 과제. 포트폴리오 방향 논의 후 시작(재현만이 아니라 개선·비교까지 잇는 틀)
+- **구현**: `V4__create_coupons.sql`(coupons, coupon_issues, `(coupon_id,user_id)` 유니크), `coupon` 패키지. `CouponService`에 `issueLegacy`(락+풀스캔, 장애 재현) / `issueScoped`(락+인덱스, 쿼리 수정) / `issue`(조건부 UPDATE+유니크 제약, 운영용). **UPDATE → INSERT 순서**(MySQL FK 공유 락 교착 회피 설계)
+- **결과(H2, 동시 8개, 12만 행)**: legacy 213~243ms / scoped 30~43ms / atomic 15~19ms. legacy는 요청별 지연이 계단식으로 늘어 직렬화가 보임
+- **TDD/검증**: 정합성 9건 + 경합 비교 1건, 변이 확인 2종(issue를 legacy로 바꿈 / 수량 조건 제거) 후 원복. 전체 204건 통과
+- **직접 확인 못 한 것**: 실제 MySQL(InnoDB) 동작(FK 공유 락 교착, 락 대기 타임아웃, `EXPLAIN`), 지표 연동, API/화면 없음. **이 브랜치를 로컬 `orderdb`에 실행하면 V4가 적용된다**
+- 환경: JDK 17 설치(`apt-get install openjdk-17-jdk-headless`), Gradle 429는 `--max-workers=1` 재시도로 해결
+- 개념: `study/study_coupon-issue-lock-hold-time-and-atomic-update.md`, 과정: `process/process_coupon-lock-contention-improvement.md`
+
+**37단계 — 2027-01-02 커넥션 미반환 → 풀 고갈 재현과 자동 알림 (브랜치 `claude/great-carson-4abiw9`, 36단계와 같은 브랜치·PR #82에 이어서)**
+
+- **계기**: 포트폴리오 연결 과제 1순위. 실무 경험(DB 세션 초과로 서버 다운, 커넥션 미반환 코드가 원인)을 일반화해 재현하고, 코드 수정에서 멈추지 않고 "다음엔 시스템이 먼저 알리는" 장치까지 구축
+- **재현**: 테스트 소스에만 둔 누수 DAO(닫지 않음/예외 경로에서만 닫지 않음)로 풀 3개 고갈 → 무관한 `userRepository.count()`도 `Connection is not available`. 수정판(try-with-resources)은 90회 호출해도 유지
+- **재발 방지 3종**: ① 운영 `leak-detection-threshold: 20000`(누수 코드 위치 WARN 로그) ② `monitoring/alerts.yml` 알림 규칙 3종(사용률 90%·대기·타임아웃) + 지표 이름을 실제 지표와 대조하는 테스트 ③ 테스트 감시자 `NoConnectionLeakExtension`(쿠폰 테스트 2개에 적용)
+- **겪은 함정**: 변이 확인이 처음에 "성공"으로 나옴 — 설정 파일이 test 태스크 입력으로 선언되지 않아 UP-TO-DATE로 건너뜀 → `build.gradle`에 `inputs.dir('monitoring')`, `inputs.file('docker-compose.yml')` 추가. Hikari는 누수 감지 임계값 2초 미만이면 기능을 끔
+- **TDD/검증**: 운영 설정 테스트 3건 Red 확인 → Green, 변이 확인 3종 후 원복. 전체 212건 통과
+- **직접 확인 못 한 것**: Prometheus 실제 알림 발화·PromQL 문법, MySQL 세션 한도 동작. **compose를 monitoring 프로필로 띄우면 alerts.yml이 마운트된다**
+- 개념: `study/study_connection-leak-and-pool-exhaustion.md`, 과정: `process/process_connection-leak-pool-exhaustion.md`
+- **main 병합(2027-01-02)**: main의 35단계(결제 PG 장애)가 `V3__add_payment_status.sql`을 먼저 썼으므로 쿠폰 마이그레이션을 `V4__create_coupons.sql`로 바꿨다(같은 버전이 둘이면 Flyway가 기동 시 실패). HANDOVER 단계 번호는 main 기준 34·35 뒤에 쿠폰 36, 커넥션 37로 정리. 병합 후 전체 229건 통과
+
 ---
 
 ## 9. 남은 과제 / 알려진 이슈
@@ -738,6 +765,9 @@ src/main/java/demo/order_hub_system/
 - [ ] CI 후속: 브랜치 보호 규칙(저장소 설정, 사용자 몫), Testcontainers MySQL
 - [x] ~~재고 예약+만료 스케줄러~~ — 33단계
 - [ ] 만료 후속: 화면에 결제 기한 표시, 기능을 켜기 전에 기존 대기중 주문 확인, 서버가 많아지면 `SKIP LOCKED`/분산 락 검토
+- [ ] **커넥션 후속(37단계)**: Prometheus 실발화 확인(사용자 PC: `docker compose --profile monitoring up`), 감시자를 다른 커밋형 테스트에 확대, Grafana에 풀 패널 추가, open-in-view와 커넥션 점유 관계 검토
+- [ ] **쿠폰 후속(36단계)**: MySQL 실측(`EXPLAIN`, FK 공유 락 교착 재현 시도, 락 대기 타임아웃), 발급 성공/소진/중복 지표, 발급 API/화면, Redis 선차감 등 대규모 대안 비교
+- [ ] **포트폴리오 연결 과제(우선순위순)**: ① ~~커넥션 미반환 → 풀 고갈 재현 + `leakDetectionThreshold`·풀 대기 알림~~ (37단계 완료) ② 정산 청구 파일 배치(청크·실패 행 격리·재시작·건수/금액 대사) ③ 분개 공통 모듈 + Outbox ④ 관리자 수동 잠금 해제·감사 로그. 모두 "재현 → 실무식 수정 → 한 단계 더 → 비교표" 틀로 진행. 회사 코드·내부 정보는 쓰지 않고 일반화한 시나리오로만
 - [ ] 다음 학습 과제 후보: 낙관적 락 부하 테스트를 지표와 함께 실행(2026-10-04 사용자 요청으로 보류 중), Outbox
 - [ ] 학습 방식(10단계)에 따라 과제마다 **실패 시나리오 체크리스트와 가설**을 먼저 작성하고, 관측성은 다음 과제 이후 도입해 낙관적 락 충돌률 측정과 연결한다.
 - [ ] 재고 예약 과제를 선택하면 예약 만료와 주문 취소가 동시에 실행되는 경쟁 조건, 여러 서버에서 스케줄러가 중복 실행되는 문제까지 단계적으로 검증한다.

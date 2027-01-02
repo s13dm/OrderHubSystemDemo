@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OrderHub 구성도 사례집</title>
+<meta name="claude:search" content="Spring Boot 주문 관리 시스템(OrderHub)의 요청 흐름 구성도를 눌러 보면, 각 계층에서 겪은 트러블슈팅과 테스트 결과가 증상, 원인, 수정, 근거, 한계 순서로 펼쳐지는 포트폴리오 페이지. 동시성, 보안, 성능, 운영, 품질 필터가 있고 쿠폰 락 경합이나 N+1 같은 수치 비교 막대가 들어 있다. 시스템 아키텍처 다이어그램 기반 사례집, 개발 포트폴리오 쇼케이스.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* 방향: 요청 흐름 구성도가 곧 목차. 노드를 누르면 그 계층의 사례가 아래에 펼쳐진다. 차분한 종이색 바탕 + 청록 액센트, 각도(태그)마다 고정 색 */
+:root{
+  --bg:#f4f6f8; --surface:#ffffff; --ink:#15202b; --muted:#56636f; --line:#d5dce3; --accent:#0a6c74; --accent-soft:#dff0f1;
+  --c-conc:#1d5fd1; --c-sec:#b4321f; --c-perf:#8a5a00; --c-ops:#1c7a45; --c-qa:#6b3fb0;
+  --font-body:"Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;
+  --bar-bad:#b4321f; --bar-mid:#8a5a00; --bar-good:#1c7a45;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0f1519; --surface:#172027; --ink:#e7edf2; --muted:#9aa8b4; --line:#2a3741; --accent:#4cc3cc; --accent-soft:#12343a;
+    --c-conc:#6ea3ff; --c-sec:#ff8a75; --c-perf:#e2b04a; --c-ops:#5fd08d; --c-qa:#b796f0;
+    --bar-bad:#ff8a75; --bar-mid:#e2b04a; --bar-good:#5fd08d; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0f1519; --surface:#172027; --ink:#e7edf2; --muted:#9aa8b4; --line:#2a3741; --accent:#4cc3cc; --accent-soft:#12343a;
+  --c-conc:#6ea3ff; --c-sec:#ff8a75; --c-perf:#e2b04a; --c-ops:#5fd08d; --c-qa:#b796f0;
+  --bar-bad:#ff8a75; --bar-mid:#e2b04a; --bar-good:#5fd08d; color-scheme:dark;
+}
+*{box-sizing:border-box;margin:0}
+html,body{background:var(--bg)}
+body{color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.6;padding:28px 20px 56px}
+.wrap{max-width:1120px;margin:0 auto}
+h1{font-size:26px;line-height:1.3;text-wrap:balance}
+.lede{color:var(--muted);margin-top:6px;max-width:68ch}
+.basis{margin-top:10px;font-size:13px;color:var(--muted);border-left:3px solid var(--line);padding-left:10px;max-width:80ch}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 14px;align-items:center}
+.filters .lbl{font-size:13px;color:var(--muted);margin-right:4px}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:4px 12px;font-size:13px;display:inline-flex;gap:7px;align-items:center}
+.chip i{width:9px;height:9px;border-radius:50%;background:var(--dot,var(--muted));display:inline-block}
+.chip[aria-pressed="true"]{border-color:var(--dot,var(--accent));background:var(--accent-soft);font-weight:700}
+
+.flow{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px 16px 16px}
+.flow h2,.panel h2{font-size:13px;font-weight:700;letter-spacing:.04em;color:var(--muted);margin-bottom:12px}
+.main{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:0}
+.cell{position:relative;padding-right:18px;display:flex;flex-direction:column}
+.cell .node{flex:1}
+.cell:last-child{padding-right:0}
+.cell .arr{position:absolute;right:-2px;top:18px;width:22px;text-align:center;color:var(--muted);font-size:15px;z-index:1;background:var(--surface);line-height:1}
+.cell:last-child .arr{display:none}
+.cell .arrlbl{display:block;font-size:10.5px;color:var(--muted);text-align:center;margin-top:6px;padding-right:10px}
+.node{width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 10px 9px;min-height:102px;display:flex;flex-direction:column;gap:3px;position:relative}
+.node:hover{border-color:var(--accent)}
+.node[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft),inset 0 0 0 1px var(--accent);background:var(--accent-soft)}
+.node.dim{opacity:.42}
+.node .nm{font-weight:700;font-size:14px;line-height:1.3}
+.node .sb{font-size:11.5px;color:var(--muted);line-height:1.35}
+.node .meta{margin-top:auto;display:flex;align-items:center;gap:4px;padding-top:6px}
+.node .cnt{font-family:var(--font-mono);font-size:12px;font-weight:500;background:var(--ink);color:var(--bg);border-radius:999px;padding:0 7px;line-height:18px}
+.node .dot{width:8px;height:8px;border-radius:50%}
+.aside{margin-top:16px;padding-top:14px;border-top:1px dashed var(--line)}
+.aside .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.aside .node{min-height:88px}
+.aside .link{font-size:11.5px;color:var(--muted);margin-top:4px}
+
+.panel{margin-top:18px}
+.panel-head{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin-bottom:4px}
+.panel-head h3{font-size:20px}
+.panel-head .role{color:var(--muted);font-size:14px}
+.cases{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+details.case{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--accent);border-radius:10px}
+summary{list-style:none;padding:12px 14px;cursor:pointer;display:grid;gap:4px}
+summary::-webkit-details-marker{display:none}
+summary .t{font-weight:700;font-size:15.5px;display:flex;gap:8px;align-items:baseline}
+summary .t::before{content:"▸";color:var(--muted);font-size:12px;transition:transform .15s}
+details[open]>summary .t::before{transform:rotate(90deg)}
+summary .one{color:var(--muted);font-size:14px;padding-left:20px}
+.tags{display:flex;flex-wrap:wrap;gap:6px;padding-left:20px;margin-top:2px}
+.tag{font-size:11.5px;border:1px solid currentColor;border-radius:999px;padding:0 8px;line-height:19px}
+.body{padding:2px 14px 14px 34px;display:grid;gap:10px}
+.body dl{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px 12px}
+.body dt{font-size:12.5px;font-weight:700;color:var(--muted);padding-top:2px}
+.body dd{font-size:14.5px}
+.body dd.lim{color:var(--muted)}
+.doc{font-family:var(--font-mono);font-size:12px;color:var(--muted);word-break:break-all}
+.bars{display:grid;gap:5px;background:var(--bg);border-radius:8px;padding:10px 12px}
+.bars .cap{font-size:12px;color:var(--muted)}
+.bar{display:grid;grid-template-columns:96px minmax(0,1fr) 64px;gap:8px;align-items:center;font-size:13px}
+.bar .track{height:12px;background:var(--line);border-radius:6px;overflow:hidden}
+.bar .fill{height:100%;border-radius:6px}
+.bar .v{font-family:var(--font-mono);text-align:right}
+.empty{color:var(--muted);padding:18px;border:1px dashed var(--line);border-radius:10px}
+footer{margin-top:28px;font-size:12.5px;color:var(--muted);max-width:90ch}
+
+@media (max-width:860px){
+  .main{grid-template-columns:1fr;gap:0}
+  .cell{padding:0 0 22px 0}
+  .cell:last-child{padding-bottom:0}
+  .cell .arr{right:auto;left:50%;top:auto;bottom:0;transform:translateX(-50%) rotate(90deg);background:transparent}
+  .cell .arrlbl{display:none}
+  .node{min-height:0}
+  .aside .row{grid-template-columns:1fr}
+  .body{padding-left:14px}
+  .body dl{grid-template-columns:1fr;gap:2px}
+  .body dd{margin-bottom:6px}
+  .bar{grid-template-columns:78px minmax(0,1fr) 58px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>OrderHub 구성도 사례집</h1>
+  <p class="lede">주문 관리 시스템의 요청 흐름을 따라가며, 각 계층에서 실제로 겪고 고친 문제를 모았습니다. 구성도의 칸을 누르면 그 계층의 사례가 아래에 펼쳐집니다.</p>
+  <p class="basis">근거는 저장소의 HANDOVER, study, process 문서와 테스트입니다. 쿠폰·성능 수치는 H2와 로컬 기준이라 절대값이 아니라 방식 사이의 비율로 읽어야 하고, 사례마다 확인하지 못한 것을 따로 적었습니다.</p>
+
+  <div class="filters" id="filters" role="group" aria-label="각도별 필터"></div>
+
+  <section class="flow" aria-label="시스템 구성도">
+    <h2>요청 흐름</h2>
+    <div class="main" id="main"></div>
+    <div class="aside">
+      <h2>주변 장치</h2>
+      <div class="row" id="aside"></div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel" aria-live="polite"></section>
+
+  <footer>테스트 212건(H2) 기준, 2027-01-02. 결제는 항상 승인되는 시뮬레이션이며 실제 PG 연동이 아닙니다. 낙관적 락 충돌률 부하 테스트는 스크립트만 준비되어 있고 실행하지 않았습니다.</footer>
+</div>
+
+<script>
+/* ---------- 데이터 ---------- */
+const ANGLES = {
+  conc:{label:"동시성·정합성",color:"var(--c-conc)"},
+  sec:{label:"보안",color:"var(--c-sec)"},
+  perf:{label:"성능·DB",color:"var(--c-perf)"},
+  ops:{label:"운영·인프라",color:"var(--c-ops)"},
+  qa:{label:"품질·방법론",color:"var(--c-qa)"}
+};
+
+const MAIN = [
+  {id:"client",name:"브라우저 · 클라이언트",sub:"Thymeleaf 화면, /api/** 호출",arr:"HTTP 요청",role:"화면과 REST 클라이언트가 만나는 쪽. 링크와 폼이 서버 규칙과 어긋나면 기능이 조용히 깨진다."},
+  {id:"security",name:"Security 체인",sub:"인증 · CSRF · 세션 (체인 2개)",arr:"인증 통과",role:"로그인, 세션, 잠금. 프레임워크 내부 동작을 이해해야 풀리는 문제가 많았다."},
+  {id:"controller",name:"Controller · DTO",sub:"입력 검증, 화면과 REST",arr:"검증된 입력",role:"외부 입력이 들어오는 경계. 클라이언트가 보낸 값을 어디까지 믿을지 정하는 곳."},
+  {id:"service",name:"Service",sub:"트랜잭션 · 권한 · 멱등성",arr:"트랜잭션",role:"업무 규칙과 트랜잭션 경계. 결제, 주문 상태, 권한 검사 순서에서 정합성 문제가 나왔다."},
+  {id:"repository",name:"Repository (JPA)",sub:"락 · 쿼리 · 조건부 UPDATE",arr:"SQL",role:"같은 행에 요청이 몰리거나 쿼리 수가 늘어나는 문제가 드러나는 계층."},
+  {id:"pool",name:"HikariCP 풀",sub:"커넥션 대여와 반환",arr:"커넥션",role:"커넥션은 한정 자원이라 한 기능의 실수가 전체 장애가 된다."},
+  {id:"db",name:"MySQL 8 · Flyway",sub:"스키마 V1~V3, 테스트는 H2",arr:"",role:"스키마와 접속 설정. 실제 MySQL로 확인한 사례는 표시해 두었다."}
+];
+const ASIDE = [
+  {id:"scheduler",name:"주문 만료 스케줄러",sub:"기본 꺼짐, 주기 실행",link:"→ Service를 주기적으로 호출",role:"요청 없이 혼자 도는 코드. 사용자 요청과 겹칠 때의 경합이 핵심 위험이다."},
+  {id:"observe",name:"관측 · 알림",sub:"Actuator → Prometheus → Grafana",link:"→ 앱과 풀의 지표를 수집",role:"장애가 난 뒤에 원인을 찾는 대신, 징후를 먼저 알리는 장치."},
+  {id:"quality",name:"테스트 · CI · 작업 방식",sub:"JUnit, GitHub Actions, 변이 확인",link:"→ 모든 계층을 검증",role:"고쳤다는 것을 어떻게 믿는가. 테스트 자체의 문제와 작업 프로세스의 문제도 여기에 모았다."}
+];
+
+const CASES = [
+ /* client */
+ {node:"client",angles:["sec","ops"],title:"로그아웃을 누르면 404",one:"화면 6곳이 GET 링크로 로그아웃을 요청하고 있었다.",
+  symptom:"대시보드, 주문, 상품 화면의 로그아웃을 누르면 404.",
+  cause:"Security의 로그아웃 필터는 POST만 받는데 화면은 GET 앵커였다.",
+  fix:"백엔드를 GET도 받게 완화하지 않고, 화면을 POST 폼으로 교체. CSRF 토큰은 thymeleaf-extras가 자동으로 넣는다.",
+  proof:"AuthControllerLogoutTest 3건: POST는 세션 종료, GET은 404 유지, 대시보드가 POST 폼으로 렌더링됨.",
+  limit:"이 수정은 PR 머지 뒤에 추가로 푸시한 커밋이라 main에 한 번도 반영되지 않은 채 원격에 남아 있다가, 브랜치 정리 중에 발견해 복구했다.",
+  doc:"study/study_logout-must-be-post-not-get.md"},
+
+ /* security */
+ {node:"security",angles:["sec","conc"],title:"로그인 실패가 한 번에 두 번 기록됨",one:"5회 실패 잠금을 만들었더니 폼 로그인에서만 횟수가 2씩 올랐다.",
+  symptom:"폼 로그인에서 비밀번호를 한 번 틀렸는데 실패 횟수가 2 증가. API 로그인은 정상.",
+  cause:"폼 체인의 부모 AuthenticationManager가 같은 Provider를 한 번 더 호출했다. 별개로, 횟수를 읽고 +1 해서 저장하는 방식은 동시 요청에서 유실됐다.",
+  fix:"parentAuthenticationManager(null)로 중복 호출 제거. 횟수 증가는 DB의 원자적 UPDATE로 변경. 잠금은 비밀번호 검사 전에 LockedException으로 차단.",
+  proof:"oneWrongLogin_countsExactlyOnce, 동시성 테스트(변이 확인에서 3/3회 실패), 폼과 API 공통 테스트. 당시 전체 140건(기존 간헐 실패 1건 제외) 통과.",
+  limit:"IP 기준 제한 없음, 관리자 수동 잠금 해제 없음(admin도 15분 잠길 수 있음), 한도와 시간이 코드 상수.",
+  doc:"study/study_login-lockout-and-spring-security-provider.md"},
+ {node:"security",angles:["sec"],title:"로그인 전후 세션이 같으면 세션 고정 공격",one:"JSON 로그인을 직접 구현하면서 formLogin이 자동으로 하던 일을 빠뜨릴 뻔했다.",
+  symptom:"로그인 전에 받은 세션 ID가 로그인 후에도 유지되면, 미리 심어 둔 세션을 피해자가 로그인해서 쓰게 된다.",
+  cause:"formLogin은 세션 재발급과 CSRF 토큰 재발급을 자동으로 해 주지만, 직접 만든 JSON 로그인은 그 일을 직접 해야 한다.",
+  fix:"로그인 성공 시 세션 ID와 CSRF 토큰을 재발급. 사용자 열거를 막으려고 없는 아이디와 틀린 비밀번호의 응답을 같게 했다.",
+  proof:"AuthApiControllerTest: 로그인 전후 세션 ID와 CSRF 토큰이 달라짐. 재발급 코드를 빼면 실패하는 변이 확인.",
+  limit:"",
+  doc:"study/study_20260927_3.md"},
+ {node:"security",angles:["perf"],title:"2만 건 가입 부하: 병목은 BCrypt CPU",one:"가설을 먼저 적고, 실행 결과를 산수로 검산했다.",
+  symptom:"가상 사용자 300명이 2만 건을 가입하는 데 252.86초(약 79건/초). p95 3초 임계값을 넘었다.",
+  cause:"BCrypt 해싱이 CPU를 포화시켰다. java 프로세스 CPU 835%, mysqld는 5.6%.",
+  fix:"수정은 하지 않고 원인만 특정. 79건/초 ÷ 8코어 ≈ 건당 약 100ms로 실행 전 가설과 일치하는지 검산.",
+  proof:"k6 결과(성공 20,000, 실패 0)와 CPU 분포. CSRF 때문에 요청마다 GET으로 토큰을 받고 POST하는 2단계로 설계해 전부 403이 되는 오진을 막았다.",
+  limit:"HikariCP 풀 포화는 직접 측정하지 않았고, 동시 사용자 50/100 재실행과 BCrypt strength 비교는 하지 않았다. MacBook Air 로컬 측정.",
+  doc:"process/process_1.md, result.md"},
+
+ /* controller */
+ {node:"controller",angles:["sec"],title:"가격 조작: 검증을 늘리지 않고 필드를 지웠다",one:"클라이언트가 보낸 가격을 믿는 구조였다.",
+  symptom:"주문 요청에 price=1을 끼워 보내면 그 가격으로 주문될 수 있었다.",
+  cause:"가격은 서버만 알아야 하는 값인데 요청 DTO가 받고 있었다. 신뢰 경계를 잘못 그었다.",
+  fix:"요청 DTO에서 price를 제거하고 서버가 product.getPrice()를 쓴다. 검증을 강화하는 것이 아니라 입력 자체를 없앴다.",
+  proof:"OrderPriceTamperingTest: price=1을 끼워 보내도 실제 단가 50,000원이 저장됨. MockMvc로 HTTP 레벨 공격을 재현.",
+  limit:"",
+  doc:"study/study_4.md"},
+ {node:"controller",angles:["sec"],title:"비밀번호 72바이트: 한글 25자는 BCrypt가 거부",one:"길이 제한을 글자 수가 아니라 바이트로 잡아야 했다.",
+  symptom:"BCrypt는 73바이트 이상이면 encode()가 예외를 던지고, 검증이 없으면 영어 예외 메시지가 화면에 그대로 보인다. matches()는 초과 입력을 잘라서 비교한다.",
+  cause:"BCrypt는 입력의 앞 72바이트만 쓴다. 한글은 글자당 3바이트라 24자가 한계.",
+  fix:"8자 이상 + 새 검증 애너테이션 @MaxUtf8Bytes(72). 화면과 API가 같은 DTO를 쓰므로 양쪽에 함께 적용.",
+  proof:"RegisterRequestPasswordPolicyTest 8건. 바이트 계산을 글자 수로 바꾸면 한글 25자 테스트가 실패하는 변이 확인.",
+  limit:"기존 사용자의 약한 비밀번호(시드 계정 user123은 7자)는 그대로. 로그인 matches()의 잘림은 미조치.",
+  doc:"study/study_password-policy-and-bcrypt-72-byte-limit.md"},
+
+ /* service */
+ {node:"service",angles:["sec","conc"],title:"남의 멱등성 키로 권한 없는 주문을 요청",one:"키 조회가 권한 검사보다 앞에 있었다.",
+  symptom:"남의 결제 키로 권한 없는 주문을 요청하면 그 결제가 돌아왔다. 같은 키를 다른 주문에 쓰면 성공처럼 보이는데 그 주문은 결제되지 않았다.",
+  cause:"approve() 맨 앞의 키 조회가 접근 권한 검사보다 먼저였고, 키가 어느 주문의 것인지 보지 않았다.",
+  fix:"접근 검사를 키 조회 앞으로 옮기고, 기존 결제를 찾으면 같은 주문인지 확인한다. 다르면 거부.",
+  proof:"PaymentIdempotencyKeyBindingTest 3건 중 2건이 수정 전 코드에서 실패함을 확인. 주문 불일치 검사를 끄면 실패하는 변이 확인.",
+  limit:"동시 요청 뒤 재조회 경로의 불일치 분기는 결정적으로 재현하지 못해 직접 테스트하지 못했다.",
+  doc:"study/study_idempotency-key-binding-to-order-and-access-check.md"},
+ {node:"service",angles:["conc"],title:"결제는 저장됐는데 주문은 PENDING",one:"결제 저장과 주문 완료가 서로 다른 트랜잭션이었다.",
+  symptom:"결제가 있는데 주문이 대기중으로 남고, 같은 키로 재시도해도 복구되지 않았다.",
+  cause:"결제 INSERT(REQUIRES_NEW)가 먼저 커밋되고 주문 완료는 바깥 트랜잭션에서 따로 실행됐다. 완료 처리가 실패하면 결제만 남는다.",
+  fix:"새 트랜잭션 안에서 주문을 id로 다시 조회하고 결제 저장과 완료 처리를 함께 실행. 같은 키로 동시에 들어온 요청은 DB unique 제약이 1건만 통과시킨다.",
+  proof:"PaymentOrderConsistencyTest(수정 전 실패 확인). PaymentIdempotencyConcurrencyTest: 동시 2요청에 결제 1건, REQUIRES_NEW를 빼면 UnexpectedRollbackException으로 실패하는 변이 확인.",
+  limit:"과거에 이미 생긴 불일치 데이터의 복구는 구현하지 않았다. 결제는 항상 승인되는 시뮬레이션.",
+  doc:"study/study_payment-and-order-completion-atomicity.md"},
+ {node:"service",angles:["conc"],title:"이미 취소한 주문을 다시 취소하면 재고가 또 늘어남",one:"상태 전이가 멱등하지 않았다.",
+  symptom:"취소된 주문을 한 번 더 취소하면 재고가 이중으로 복구됐다.",
+  cause:"취소 경로가 현재 상태를 확인하지 않았다.",
+  fix:"이미 취소된 주문의 재취소는 IllegalStateException으로 거부.",
+  proof:"OrderServiceTest: 재취소 거부, 재고가 한 번만 복구됨.",
+  limit:"",
+  doc:"study/study_20260927.md §2~3"},
+ {node:"service",angles:["conc"],title:"종료된 주문이 되돌아가고, 취소된 주문이 결제로 완료됨",one:"상태 규칙이 경로마다 따로 있었다.",
+  symptom:"관리자가 완료/취소된 주문을 다른 상태로 되돌릴 수 있었고, 취소된 주문이 결제 승인으로 COMPLETED가 되는 구멍도 있었다.",
+  cause:"변경, 취소, 결제 완료 세 경로가 각자 규칙을 가졌다.",
+  fix:"허용 전이표를 OrderStatus 한 곳에 두고 세 경로가 같은 표를 본다. 화면 상태 변경의 500은 안내 메시지로, 종료 상태에서는 select를 숨김.",
+  proof:"OrderStatusTransitionTest: 4×4=16개 조합이 표와 정확히 일치. 변이 확인 2종(되돌리기 추가 시 4건 실패, 컨트롤러 catch 제거 시 1건 실패).",
+  limit:"결제와 취소의 동시 경합은 주문 행 FOR UPDATE로 별도 보강했다.",
+  doc:"study/study_order-status-transition-table-in-enum.md"},
+
+ /* repository */
+ {node:"repository",angles:["perf"],title:"주문 목록의 N+1",one:"관리자 전체 주문 목록이 주문 수만큼 쿼리를 더 실행했다.",
+  symptom:"여러 사용자의 주문을 한 화면에 모으면 주문 수에 비례해 연관 엔티티 조회 쿼리가 추가로 나갔다.",
+  cause:"연관 엔티티를 지연 로딩으로 두고 목록을 돌면서 접근했다.",
+  fix:"@EntityGraph로 한 번에 가져오기. 기본은 LAZY로 두고 필요한 조회에서만 fetch한다.",
+  proof:"Hibernate Statistics로 쿼리 수를 센다. @EntityGraph를 제거하면 4건으로 재현되는 변이 확인.",
+  limit:"테스트 데이터 규모가 작아 쿼리 수의 증가 방식(주문 수에 비례)을 보여 주는 것이지, 실제 응답 시간 측정이 아니다.",
+  bars:{cap:"조회 쿼리 수",unit:"건",max:4,items:[["수정 전",4,"bad"],["수정 후",1,"good"]]},
+  doc:"study/study_1.md §16, study/study_2.md §11"},
+ {node:"repository",angles:["conc"],title:"마지막 재고를 동시에 주문하면",one:"낙관적 락과 비관적 락을 같은 문제에 모두 적용해 비교했다.",
+  symptom:"두 사용자가 마지막 재고를 동시에 주문하면 둘 다 재고가 충분하다고 보고 차감해 재고가 음수가 될 수 있다.",
+  cause:"읽고, 검사하고, 쓰는 사이의 틈(레이스 컨디션).",
+  fix:"@Version 낙관적 락. 충돌 시 500 대신 안내 메시지. 비교용으로 SELECT FOR UPDATE 메서드를 별도로 두었다. 자동 재시도는 충돌 빈도를 측정하기 전이라 일부러 넣지 않았다.",
+  proof:"ProductOptimisticLockTest(충돌 예외 재현), ProductPessimisticLockTest(실제 스레드 2개, 두 번째 트랜잭션이 잠금 해제까지 900ms 이상 대기, 최종 재고 5).",
+  limit:"충돌률 측정 k6 스크립트는 준비만 했고 실행은 보류 중이다. 그래서 자동 재시도나 비관적 락 전환 여부는 아직 판단하지 않았다.",
+  doc:"study/study_optimistic-lock-db-mechanism.md"},
+ {node:"repository",angles:["conc","perf"],title:"쿠폰 발급: 락 안의 느린 쿼리가 요청을 한 줄로 세운다",one:"실무 장애를 일반화해 재현하고, 쿼리 수정과 락 구조 변경을 비교했다.",
+  symptom:"FOR UPDATE를 쥔 채 인덱스를 못 타는 중복 검사를 돌리면 같은 쿠폰의 요청이 모두 줄을 선다. 요청별 지연이 계단식으로 늘었다.",
+  cause:"락 점유 시간이 곧 느린 쿼리의 실행 시간. 컬럼에 연산(coupon_id + 0)을 걸어 인덱스를 못 탔다.",
+  fix:"1단계: 중복 검사를 유니크 인덱스 조회로 수정. 2단계: 명시적 락 없이 조건부 UPDATE(남았을 때만 +1)와 (쿠폰, 사용자) 유니크 제약. UPDATE를 INSERT보다 먼저 실행한다.",
+  proof:"정합성 9건(3방식 모두 초과 발급 없음, 동시 중복 요청 1건만 발급, 진 쪽 증가 롤백), 비교 1건. 변이 확인 2종.",
+  limit:"H2 측정이다. 실제 MySQL(InnoDB)에서는 확인하지 못했다. 자식 행 INSERT가 부모 행에 공유 락을 거는 탓에 생길 수 있는 교착은 H2로 재현되지 않아, UPDATE를 먼저 하도록 설계만 했다.",
+  bars:{cap:"동시 8요청 전체 소요 시간, 3회 평균 (H2, 이력 12만 행)",unit:"ms",max:240,items:[["락 + 풀스캔",230,"bad"],["락 + 인덱스",36,"mid"],["조건부 UPDATE",16,"good"]]},
+  doc:"study/study_coupon-issue-lock-hold-time-and-atomic-update.md"},
+
+ /* pool */
+ {node:"pool",angles:["ops"],title:"커넥션을 반환하지 않는 코드가 무관한 기능까지 멈춘다",one:"원인 코드를 고치는 데서 멈추지 않고, 재발을 먼저 알리는 장치까지 만들었다.",
+  symptom:"풀 3개에서 누수 호출 3번 뒤, 누수와 무관한 userRepository.count()가 Connection is not available로 실패. 누수 호출은 정상 결과를 돌려주므로 호출하는 쪽은 알 수 없다.",
+  cause:"getConnection() 뒤 close()를 빼먹거나, 예외가 나면 close()에 닿지 못하는 코드. 예외 경로에서만 새는 패턴도 같은 결과.",
+  fix:"try-with-resources로 수정. 재발 방지 3종: 운영 누수 감지 임계값 20초(꺼낸 코드 위치가 WARN 로그로 남음), 풀 알림 규칙 3종, 커밋하는 테스트용 누수 감시 확장.",
+  proof:"ConnectionLeakReproductionTest 5건: 고갈 재현, 수정판은 풀의 30배(90회)를 호출해도 유지, 누수 메서드 이름이 로그 스택에 찍힘. 변이 확인 3종.",
+  limit:"Prometheus에서 알림이 실제로 발화하는지와 PromQL 문법은 확인하지 못했다. MySQL 서버 쪽 세션 한도 동작도 미확인.",
+  doc:"study/study_connection-leak-and-pool-exhaustion.md"},
+ {node:"pool",angles:["conc","perf"],title:"결제 한 건이 커넥션을 두 개 쓰고 있었다",one:"동시 결제가 풀 크기만큼 들어오면 서로의 두 번째 커넥션을 기다리며 멈출 수 있었다.",
+  symptom:"결제 승인 요청 하나가 바깥 트랜잭션과 저장용 REQUIRES_NEW 트랜잭션 때문에 커넥션 2개를 점유.",
+  cause:"바깥 트랜잭션이 커넥션을 잡은 채 안쪽이 하나를 더 요청했다.",
+  fix:"approve()의 바깥 트랜잭션을 제거. 대신 결제, 취소, 관리자 상태 변경이 주문 행을 FOR UPDATE로 잠가 서로 겹치지 않게 했다.",
+  proof:"PaymentConnectionPoolTest: 풀을 1개로 줄여도 화면 결제가 성공. 커넥션이 2개 필요한 코드는 동시 요청 없이도 반드시 실패하는 조건이다.",
+  limit:"동시 결제 부하 테스트는 실행하지 않았다. 실제 MySQL 확인용 스키마에서 결제 테스트는 통과.",
+  bars:{cap:"결제 요청 1건이 쓰는 커넥션",unit:"개",max:2,items:[["수정 전",2,"bad"],["수정 후",1,"good"]]},
+  doc:"study/study_payment-lock-and-connection-usage.md"},
+
+ /* db */
+ {node:"db",angles:["ops"],title:"Flyway baseline은 스키마를 검사하지 않는다",one:"실제 MySQL의 오래된 볼륨에서 가정이 뒤집혔다.",
+  symptom:"기존 DB에서 baseline 성공 로그가 찍힌 직후, Hibernate validate가 missing table [payments]로 기동을 막았다.",
+  cause:"baseline-on-migrate는 이 DB가 V1과 같은지 확인하지 않고 이력 테이블에 기록만 남긴다. 진짜 검증은 그 뒤 Hibernate validate다.",
+  fix:"빈 DB(V1 실행)와 최신 기존 DB(baseline 후 validate 통과) 두 경로를 실제 MySQL로 확인. 먼저 SHOW CREATE TABLE 5개를 V1과 대조했다.",
+  proof:"flyway_schema_history 1행, users/orders 행 수가 그대로임을 확인(데이터 손상 없음). 테스트도 같은 마이그레이션을 실행해 스크립트 자체를 검증.",
+  limit:"두 경로의 실제 MySQL 실행은 사용자 PC에서 했고 기록에 의존한다. 이 세션에서 다시 실행하지 않았다. CI는 H2라 MySQL 고유 동작은 검증하지 않는다.",
+  doc:"study/study_flyway-schema-migration.md §6-1, §6-2"},
+ {node:"db",angles:["ops"],title:"재기동하면 2만 건이 2건이 된다",one:"주석에는 update라고 적혀 있었지만 값은 create였다.",
+  symptom:"부하 테스트로 쌓은 약 2만 건의 로컬 DB가 어느 날 사용자 2건으로 줄어 있었다.",
+  cause:"ddl-auto: create는 기동할 때마다 테이블을 DROP하고 새로 만든다. 테이블 생성 시각이 그날 새벽으로 찍혀 있어 재기동으로 재생성된 흔적을 알아냈다.",
+  fix:"update로 바꾼 뒤, 장기적으로 validate + Flyway로 이전. docker-compose의 환경변수가 yaml 값을 덮어쓰므로 두 곳을 함께 맞췄다.",
+  proof:"DdlAutoConfigTest: 값을 create로 되돌리면 실패하는 변이 확인. 두 설정이 서로 같은지도 검사.",
+  limit:"update는 컬럼 삭제와 이름 변경을 반영하지 못해 임시방편이었고 이후 Flyway로 대체했다.",
+  doc:"study/study_ddl-auto-schema-management.md"},
+ {node:"db",angles:["ops"],title:"로컬 실행 시 Public Key Retrieval 오류",one:"도커 설정에는 있던 옵션이 로컬 설정에만 빠져 있었다.",
+  symptom:"./gradlew bootRun에서 Public Key Retrieval is not allowed로 커넥션이 실패.",
+  cause:"MySQL 8 기본 인증 방식은 암호화되지 않은 연결에서 서버의 RSA 공개키를 요청해야 하는데 드라이버가 기본 차단한다.",
+  fix:"로컬 설정에 allowPublicKeyRetrieval=true 추가.",
+  proof:"원인 분석과 설정 차이 대조(docker-compose.yml에는 이미 있었음).",
+  limit:"로컬 개발 DB라 허용한 것이다. 운영이라면 useSSL=true와 인증서 검증이 정석.",
+  doc:"study/study_3.md 12장"},
+
+ /* scheduler */
+ {node:"scheduler",angles:["conc","ops"],title:"만료 스케줄러가 결제·중복 실행과 겹칠 때",one:"요청 없이 도는 코드가 데이터를 바꾸는 기능이라 기본을 꺼 두었다.",
+  symptom:"위험 시나리오: 만료 처리와 결제가 겹치면 취소된 주문이 결제되거나 재고가 두 번 반환될 수 있다. 서버가 여러 대면 스케줄러가 중복 실행된다.",
+  cause:"취소 판단과 실제 취소 사이에 다른 트랜잭션이 끼어들 수 있다.",
+  fix:"주문마다 별도 트랜잭션 + 행 잠금 + 상태 재확인. 한 주문의 실패가 다른 주문을 막지 않게 격리. 기본 꺼짐(ORDER_EXPIRY_ENABLED).",
+  proof:"OrderExpiryTest 등 4개 클래스: 만료 대상 조건, 결제·중복 실행 경합(실제 스레드), 실패 격리, 시스템 이력 표시, 기본 꺼짐.",
+  limit:"여러 서버에서의 중복 실행 방지(SKIP LOCKED, 분산 락)는 구현하지 않았다. Docker 실행과 부하 테스트는 하지 않았다.",
+  doc:"study/study_unpaid-order-expiry.md"},
+
+ /* observe */
+ {node:"observe",angles:["ops"],title:"지표는 서비스 포트와 분리하고, 태그에는 종류가 정해진 값만",one:"업무 지표 4종과 관리 포트 분리.",
+  symptom:"운영 지표를 서비스 포트로 같이 내보내면 외부에 노출되고, 주문 id 같은 값을 태그에 넣으면 시계열이 끝없이 늘어난다.",
+  cause:"관측 설계 단계의 위험 요소(실제 장애는 아님).",
+  fix:"Actuator를 관리 포트 9091(기본 127.0.0.1)로 분리. 주문/결제/락 충돌/만료 지표만 두고 태그는 상태나 결과처럼 값이 정해진 것만 사용. 롤백된 일이 지표에 남지 않도록 커밋 뒤에 센다.",
+  proof:"BusinessMetricsRecordingTest, ActuatorEndpointTest, ManagementConfigTest.",
+  limit:"Prometheus와 Grafana 컨테이너는 실행해 보지 않았다. 앱의 지표 출력과 compose 설정 문법만 확인했다.",
+  doc:"study/study_observability-metrics.md"},
+ {node:"observe",angles:["ops","qa"],title:"알림 규칙의 지표 이름이 틀리면 알림은 조용히 죽는다",one:"규칙이 참조하는 이름을 테스트로 고정했다.",
+  symptom:"알림 규칙의 지표 이름에 오타가 있어도 에러 없이 로드되고, 조건이 영원히 만족되지 않는다.",
+  cause:"Prometheus는 존재하지 않는 지표를 오류로 보지 않는다.",
+  fix:"알림 규칙 3종(풀 사용률 90% 초과, 대기 발생, 타임아웃)과, 규칙이 쓰는 이름을 실제 앱 지표와 대조하는 테스트.",
+  proof:"HikariMonitoringConfigTest: 이름에 오타를 넣으면 실패하는 변이 확인.",
+  limit:"PromQL 문법과 실제 알림 발송은 검증하지 못했다.",
+  doc:"monitoring/alerts.yml"},
+
+ /* quality */
+ {node:"quality",angles:["qa"],title:"같은 코드가 통과와 실패를 오가던 테스트",one:"실행 순서를 고정해 3/3으로 재현한 뒤, 원인 테스트를 고쳤다.",
+  symptom:"대시보드 관리자 통계 테스트가 간헐적으로 실패(기대 3, 실제 4). 단독 실행은 항상 통과.",
+  cause:"커밋하는 다른 테스트(결제 동시성)가 주문을 정리하지 않아 같은 H2에 남았다. 그 테스트가 먼저 실행될 때만 실패.",
+  fix:"JUnit 클래스 순서를 이름순으로 고정하면 수정 전 3/3 실패로 재현. 원인 테스트에 @AfterEach 정리와 종료 후 개수 검사를 추가. 대시보드 테스트를 기준값+3으로 바꾸는 방어는 원인을 가리므로 선택하지 않았다.",
+  proof:"고정 순서에서 통과(여러 번), 순서 고정 없이 5/5 통과. 주문 삭제를 생략하면 결제 테스트가 스스로 실패하는 변이 확인.",
+  limit:"\"DB 전체 개수\"를 단언하는 다른 테스트가 더 있는지는 대시보드 테스트 하나만 확인했다.",
+  doc:"study/study_flaky-test-shared-db-leak-and-class-order.md"},
+ {node:"quality",angles:["qa"],title:"변이 확인이 \"성공\"으로 나온 이유",one:"테스트가 1초 만에 끝났다. Gradle이 건너뛴 것이었다.",
+  symptom:"알림 규칙에 오타를 넣었는데도 테스트가 1초 만에 BUILD SUCCESSFUL.",
+  cause:"설정 파일(monitoring, docker-compose)이 test 태스크의 입력으로 선언되지 않아 Gradle이 UP-TO-DATE로 건너뛰었다. 기존 DdlAutoConfigTest도 같은 문제였다.",
+  fix:"build.gradle에 inputs.dir('monitoring')와 inputs.file('docker-compose.yml')을 선언.",
+  proof:"선언 후 같은 오타에서 테스트가 실패하고, 원복하면 통과.",
+  limit:"",
+  doc:"study/study_connection-leak-and-pool-exhaustion.md §6"},
+ {node:"quality",angles:["qa"],title:"Spring Boot 4.1에서 @DataJpaTest를 쓸 수 없었다",one:"프레임워크 편의 기능 대신 표준 스펙으로 다시 썼다.",
+  symptom:"@DataJpaTest와 @AutoConfigureMockMvc를 쓸 수 없어 낙관적 락 테스트를 처음 만든 방식이 동작하지 않았다.",
+  cause:"사용 중인 Spring Boot 4.1.0에서 해당 테스트 슬라이스를 쓸 수 없었다.",
+  fix:"@SpringBootTest + EntityManager(JPA 표준)로 재작성. MockMvc는 webAppContextSetup().apply(springSecurity())로 구성.",
+  proof:"이후 모든 MockMvc와 락 테스트가 이 방식으로 통과.",
+  limit:"",
+  doc:"study/study_2.md §8~10"},
+ {node:"quality",angles:["qa"],title:"PR 머지 뒤에 푸시한 커밋이 유실됐다",one:"같은 브랜치에 커밋을 이어 쌓다가 먼저 머지되면 뒤 커밋이 빠진다.",
+  symptom:"머지된 PR 브랜치에 나중에 푸시한 버그 수정 커밋과, PR이 한 번도 만들어지지 않은 브랜치의 문서가 main에 반영되지 않은 채 원격에만 남아 있었다(브랜치 3개).",
+  cause:"PR은 머지되는 시점의 커밋까지만 들어간다. 머지 뒤에 추가로 푸시한 커밋과 PR이 없는 브랜치는 머지될 기회가 없다.",
+  fix:"원격에만 남은 브랜치를 점검해 가치 있는 내용만 골라 새 PR로 복구(로그아웃 수정, 머지 전 질의 규칙 문서, 기술 카탈로그 문서). 작업이 끝난 브랜치는 머지 직후 정리하고, 커밋을 전부 푸시한 뒤에 머지를 요청하는 규칙으로 보완.",
+  proof:"복구한 PR 2건과 HANDOVER의 작업 기록. 복구한 로그아웃 수정은 전체 테스트 163건 통과.",
+  limit:"이 유실은 브랜치 정리 중에 우연히 발견했다. 자동으로 막는 장치는 아직 없다.",
+  doc:"result/HANDOVER.md 24·25단계"}
+];
+
+/* ---------- 상태 ---------- */
+const state = {node:"service", angle:null};
+const byNode = id => CASES.filter(c => c.node === id);
+const visible = c => !state.angle || c.angles.includes(state.angle);
+const esc = s => String(s).replace(/[&<>"]/g, m => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[m]));
+const ALL_NODES = [...MAIN, ...ASIDE];
+
+/* ---------- 필터 ---------- */
+function renderFilters(){
+  const el = document.getElementById("filters");
+  const items = [[null,"전체",null], ...Object.entries(ANGLES).map(([k,v]) => [k,v.label,v.color])];
+  el.innerHTML = '<span class="lbl">각도</span>' + items.map(([k,label,color]) => {
+    const n = CASES.filter(c => !k || c.angles.includes(k)).length;
+    return '<button class="chip" type="button" data-angle="'+(k||"")+'" aria-pressed="'+(state.angle===k)+'"'+(color?' style="--dot:'+color+'"':'')+'>'+(color?'<i></i>':'')+esc(label)+' <span style="color:var(--muted)">'+n+'</span></button>';
+  }).join("");
+  el.querySelectorAll(".chip").forEach(b => b.addEventListener("click", () => {
+    state.angle = b.dataset.angle || null;
+    // 선택한 노드에 사례가 없으면 사례가 있는 첫 노드로 옮긴다
+    if(!byNode(state.node).some(visible)){
+      const first = ALL_NODES.find(n => byNode(n.id).some(visible));
+      if(first) state.node = first.id;
+    }
+    render();
+  }));
+}
+
+/* ---------- 구성도 ---------- */
+function nodeButton(n){
+  const cs = byNode(n.id).filter(visible);
+  const dots = [...new Set(cs.flatMap(c => c.angles))].map(a => '<span class="dot" style="background:'+ANGLES[a].color+'" title="'+ANGLES[a].label+'"></span>').join("");
+  return '<button type="button" class="node'+(cs.length?'':' dim')+'" data-node="'+n.id+'" aria-pressed="'+(state.node===n.id)+'">'
+    + '<span class="nm">'+esc(n.name)+'</span><span class="sb">'+esc(n.sub)+'</span>'
+    + (n.link ? '<span class="link">'+esc(n.link)+'</span>' : '')
+    + '<span class="meta"><span class="cnt" aria-label="사례 '+cs.length+'건">'+cs.length+'</span>'+dots+'</span></button>';
+}
+function renderDiagram(){
+  document.getElementById("main").innerHTML = MAIN.map(n =>
+    '<div class="cell">'+nodeButton(n)+'<span class="arr" aria-hidden="true">▶</span><span class="arrlbl">'+esc(n.arr)+'</span></div>').join("");
+  document.getElementById("aside").innerHTML = ASIDE.map(nodeButton).join("");
+  document.querySelectorAll(".node").forEach(b => b.addEventListener("click", () => {
+    state.node = b.dataset.node;
+    render();
+    document.getElementById("panel").scrollIntoView({behavior:"smooth",block:"start"});
+  }));
+}
+
+/* ---------- 사례 패널 ---------- */
+function barsHtml(b){
+  return '<div class="bars"><div class="cap">'+esc(b.cap)+'</div>' + b.items.map(([label,val,kind]) =>
+    '<div class="bar"><span>'+esc(label)+'</span><span class="track"><span class="fill" style="display:block;width:'+Math.max(3,val/b.max*100)+'%;background:var(--bar-'+kind+')"></span></span><span class="v">'+val+' '+esc(b.unit)+'</span></div>').join("") + '</div>';
+}
+function caseHtml(c, open){
+  const tags = c.angles.map(a => '<span class="tag" style="color:'+ANGLES[a].color+'">'+ANGLES[a].label+'</span>').join("");
+  const rows = [["증상",c.symptom],["원인",c.cause],["수정",c.fix],["근거",c.proof]];
+  if(c.limit) rows.push(["한계",c.limit]);
+  return '<details class="case"'+(open?' open':'')+' style="border-left-color:'+ANGLES[c.angles[0]].color+'"><summary>'
+    + '<span class="t">'+esc(c.title)+'</span><span class="one">'+esc(c.one)+'</span><span class="tags">'+tags+'</span></summary>'
+    + '<div class="body"><dl>' + rows.map(([k,v]) => '<dt>'+k+'</dt><dd'+(k==="한계"?' class="lim"':'')+'>'+esc(v)+'</dd>').join("") + '</dl>'
+    + (c.bars ? barsHtml(c.bars) : '') + '<div class="doc">'+esc(c.doc)+'</div></div></details>';
+}
+function renderPanel(){
+  const n = ALL_NODES.find(x => x.id === state.node);
+  const cs = byNode(n.id).filter(visible);
+  const filterNote = state.angle ? ' · 필터: '+ANGLES[state.angle].label : '';
+  document.getElementById("panel").innerHTML =
+    '<div class="panel-head"><h3>'+esc(n.name)+'</h3><span class="role">'+esc(n.role)+'</span></div>'
+    + '<h2>사례 '+cs.length+'건'+esc(filterNote)+'</h2>'
+    + '<div class="cases">' + (cs.length ? cs.map((c,i) => caseHtml(c, i===0)).join("") : '<div class="empty">이 계층에는 선택한 각도의 사례가 없습니다. 다른 칸을 눌러 보세요.</div>') + '</div>';
+}
+
+function render(){
+  renderFilters(); renderDiagram(); renderPanel();
+  try{ history.replaceState(null,"","#"+state.node); }catch(e){}
+}
+function fromHash(){
+  const h = (location.hash||"").slice(1);
+  if(ALL_NODES.some(n => n.id === h)) state.node = h;
+}
+fromHash();
+window.addEventListener("hashchange", () => { fromHash(); render(); });
+render();
+</script>
+</body>
+</html>

@@ -6,17 +6,20 @@ import demo.order_hub_system.order.entity.Order;
 import demo.order_hub_system.order.entity.OrderStatus;
 import demo.order_hub_system.order.service.OrderService;
 import demo.order_hub_system.payment.entity.Payment;
+import demo.order_hub_system.payment.entity.PaymentStatus;
+import demo.order_hub_system.payment.gateway.PaymentGateway;
 import demo.order_hub_system.payment.repository.PaymentRepository;
 import demo.order_hub_system.user.entity.User;
 import demo.order_hub_system.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
- * 결제 승인 시뮬레이션을 담당하는 서비스 클래스
+ * 결제 승인(가짜 PG)을 담당하는 서비스 클래스
  *
  * 핵심 역할: "같은 요청이 중복으로 들어와도(네트워크 재시도, 더블클릭) 결제가 한 번만
  * 처리되어야 한다"는 멱등성(Idempotency)을 보장하면서 주문을 결제 승인 처리한다.
@@ -27,11 +30,12 @@ import java.util.regex.Pattern;
  *   2) DB unique 제약 - 1)의 조회와 실제 저장(INSERT) 사이에는 틈이 있어서, 두 요청이
  *      동시에 들어오면 둘 다 "없음"을 보고 둘 다 저장을 시도할 수 있다(TOCTOU 레이스 컨디션).
  *      Payment.idempotencyKey/Payment.order에 걸린 DB unique 제약이 그 중 하나만 통과시키고,
- *      나머지 하나는 PaymentWriter.insertAndCompleteOrder()에서 DataIntegrityViolationException으로 실패한다.
+ *      나머지 하나는 PaymentWriter.reserve()에서 DataIntegrityViolationException으로 실패한다.
  *      그 실패를 여기서 catch해 "진짜 재시도(같은 키)"인지 "진짜 충돌(다른 키)"인지 구분해서
  *      각각 다르게 응답한다.
  * (참고: study/study_payment-approval-idempotency.md)
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class PaymentService {
@@ -40,18 +44,19 @@ public class PaymentService {
     private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("[A-Za-z0-9_-]{1,100}");
 
     private final PaymentRepository paymentRepository;
-    private final PaymentWriter paymentWriter; // INSERT를 REQUIRES_NEW로 분리한 전용 빈
+    private final PaymentWriter paymentWriter; // 트랜잭션 두 구간(예약/확정)을 맡는 전용 빈
+    private final PaymentGateway paymentGateway;
     private final OrderService orderService;   // 주문 조회(접근 제어 포함)/완료 처리 위임
     private final UserRepository userRepository;
     private final BusinessMetrics businessMetrics;
 
     /**
-     * 주문 결제를 승인 처리한다 (항상 승인 성공으로 시뮬레이션)
+     * 주문 결제를 승인 처리한다: PENDING 저장 → PG 호출(트랜잭션 밖) → 결과 확정
      *
      * @param orderId        결제할 주문 id
      * @param idempotencyKey 요청을 식별하는 멱등성 키 - 같은 키로 다시 들어오면 재시도로 간주
      * @param username       요청자 (본인 주문이거나 ADMIN이어야 함 - OrderService.getOrder()가 검사)
-     * @return 이번에 새로 승인했든, 같은 키의 기존 결과를 돌려줬든 최종 Payment
+     * @return 결제. status가 APPROVED(승인)/FAILED(거절)/PENDING(결과 모름) 중 하나이므로 호출자가 확인해야 한다
      * @throws org.springframework.security.access.AccessDeniedException 타인의 주문인 경우 (OrderService.getOrder()) - 같은 키 재요청이어도 가장 먼저 검사한다
      * @throws IllegalStateException 이미 결제된 주문/취소된 주문/완료된 주문에 결제를 시도했거나, 키를 다른 주문에 재사용한 경우
      */
@@ -91,10 +96,10 @@ public class PaymentService {
 
         User approvedBy = findUser(username);
 
-        // 이미 이 주문에 승인된 결제가 있는데 "다른" 키로 또 요청한 경우 - 진짜 충돌
-        if (paymentRepository.findByOrder(order).isPresent()) {
-            throw new IllegalStateException("이미 결제된 주문입니다");
-        }
+        // 이미 이 주문에 승인됐거나 확인 중인 결제가 있는데 "다른" 키로 또 요청한 경우 - 진짜 충돌
+        paymentRepository.findByOrderAndStatusNot(order, PaymentStatus.FAILED).ifPresent(active -> {
+            throw new IllegalStateException(PaymentWriter.blockedBy(active));
+        });
         if (order.getStatus() == OrderStatus.CANCELLED) {
             throw new IllegalStateException("취소된 주문은 결제할 수 없습니다");
         }
@@ -102,9 +107,9 @@ public class PaymentService {
             throw new IllegalStateException("이미 완료된 주문입니다");
         }
 
+        PaymentWriter.Reservation reservation;
         try {
-            // fix-payment-order-consistency-20261109: 결제 저장과 주문 완료 처리를 같은 트랜잭션에서 처리 (함께 성공/함께 롤백)
-            return paymentWriter.insertAndCompleteOrder(order.getId(), idempotencyKey, approvedBy);
+            reservation = paymentWriter.reserve(order.getId(), idempotencyKey, approvedBy);
         } catch (DataIntegrityViolationException e) {
             // 위의 애플리케이션 체크를 통과한 뒤, 저장 직전에 다른 요청이 먼저 커밋한 경우.
             // 같은 idempotencyKey로 재조회되면 "나와 동일한 요청이 먼저 끝남" = 멱등하게 그 결과를 반환.
@@ -115,18 +120,37 @@ public class PaymentService {
                 businessMetrics.paymentReplayed();
                 return sameKey.get();
             }
-            if (paymentRepository.findByOrder(order).isPresent()) {
-                throw new IllegalStateException("이미 결제된 주문입니다");
-            }
+            paymentRepository.findByOrderAndStatusNot(order, PaymentStatus.FAILED).ifPresent(active -> {
+                throw new IllegalStateException(PaymentWriter.blockedBy(active));
+            });
             throw e;
+        }
+        if (!reservation.created()) {
+            businessMetrics.paymentReplayed();
+            return reservation.payment();
+        }
+        return chargeAndSettle(order.getId(), reservation.payment());
+    }
+
+    // payment-gateway-failure-20261227: 여기서 예외가 나면 결과를 모르는 것이므로 PENDING으로 두고,
+    //   PaymentReconciliationService가 PG에 물어 확정한다. "실패"로 처리하면 돈만 빠질 수 있다.
+    private Payment chargeAndSettle(Long orderId, Payment pending) {
+        try {
+            PaymentGateway.Result result = paymentGateway.charge(pending.getIdempotencyKey(), pending.getAmount());
+            return paymentWriter.settle(orderId, pending.getId(), result);
+        } catch (RuntimeException e) {
+            log.warn("결제 결과를 확정하지 못함 (paymentId={}): {}", pending.getId(), e.toString());
+            businessMetrics.paymentUnknown();
+            return pending;
         }
     }
 
     /**
-     * 주문에 이미 승인된 결제가 있는지 조회 (화면에서 "결제 정보" 카드 표시/"결제" 버튼 숨김에 사용)
+     * 주문의 승인됐거나 확인 중인 결제 (화면에서 "결제 정보" 카드 표시/"결제" 버튼 숨김에 사용)
+     * payment-gateway-failure-20261227: 실패한 결제는 빼서 다시 결제할 수 있게 한다
      */
-    public Optional<Payment> findApprovedPayment(Order order) {
-        return paymentRepository.findByOrder(order);
+    public Optional<Payment> findActivePayment(Order order) {
+        return paymentRepository.findByOrderAndStatusNot(order, PaymentStatus.FAILED);
     }
 
     /**

@@ -4,6 +4,7 @@ import demo.order_hub_system.order.entity.Order;
 import demo.order_hub_system.order.entity.OrderStatus;
 import demo.order_hub_system.order.repository.OrderRepository;
 import demo.order_hub_system.order.repository.OrderStatusHistoryRepository;
+import demo.order_hub_system.payment.entity.PaymentStatus;
 import demo.order_hub_system.payment.repository.PaymentRepository;
 import demo.order_hub_system.product.entity.Product;
 import demo.order_hub_system.product.repository.ProductRepository;
@@ -82,7 +83,7 @@ public abstract class PaymentFixture {
     void deleteFixture() {
         for (Long id : orderIds) {
             Order order = orderRepository.findById(id).orElseThrow();
-            paymentRepository.findByOrder(order).ifPresent(paymentRepository::delete);
+            paymentRepository.deleteAll(paymentRepository.findAllByOrder(order));
             orderStatusHistoryRepository.deleteAll(orderStatusHistoryRepository.findByOrderOrderByChangedAtDesc(order));
             orderRepository.delete(order);
         }
@@ -96,7 +97,8 @@ public abstract class PaymentFixture {
     }
 
     protected boolean hasPayment(Long id) {
-        return paymentRepository.findByOrder(orderRepository.findById(id).orElseThrow()).isPresent();
+        return paymentRepository.findByOrderAndStatusNot(
+                orderRepository.findById(id).orElseThrow(), PaymentStatus.FAILED).isPresent();
     }
 
     protected int stock() {
